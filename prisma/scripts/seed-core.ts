@@ -1,4 +1,5 @@
-import { PrismaClient, PlatformRole, AppRole, RecordStatus, DataType } from '@prisma/client'
+import { PrismaClient, PlatformRole, AppRole, RecordStatus, DataType, Prisma } from '@prisma/client'
+import { ensureBusinessParams, ensureWalkInCustomer } from '../../src/utils/pharmacyDefaults'
 import bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
@@ -276,6 +277,30 @@ async function main() {
       create: { ...sp, createdById: platformAdmin.id, updatedById: platformAdmin.id },
     })
   }
+
+  // ── 6. Data the migrations add ────────────────────────────────────────────
+  // A database set up with `prisma db push` gets the tables but none of the
+  // data steps in the migration files. These are the ones the app relies on;
+  // every step only adds what is missing, so it is safe to run again.
+  console.log('Filling in migration data (safe to repeat)...')
+  const pharmacies = await prisma.pharmacy.findMany({ where: { deletedAt: null }, select: { id: true } })
+  let paramsAdded = 0
+  for (const ph of pharmacies) {
+    paramsAdded += await ensureBusinessParams(prisma as unknown as Prisma.TransactionClient, ph.id, platformAdmin.id)
+    await ensureWalkInCustomer(prisma as unknown as Prisma.TransactionClient, ph.id, platformAdmin.id)
+  }
+  console.log(`  ${pharmacies.length} pharmacies, ${paramsAdded} missing business parameters added`)
+  // Regulated medicine types: controlled, prescription-only, own order-letter series.
+  await prisma.$executeRaw`UPDATE mst_medicine_types SET order_letter_kind = 'NARCOTIC' WHERE order_letter_kind = 'REGULAR' AND name ILIKE '%narkotik%'`
+  await prisma.$executeRaw`UPDATE mst_medicine_types SET order_letter_kind = 'PSYCHOTROPIC' WHERE order_letter_kind = 'REGULAR' AND name ILIKE '%psikotropik%'`
+  await prisma.$executeRaw`UPDATE mst_medicine_types SET order_letter_kind = 'PRECURSOR' WHERE order_letter_kind = 'REGULAR' AND name ILIKE '%prekursor%'`
+  await prisma.$executeRaw`UPDATE mst_medicine_types SET order_letter_kind = 'CERTAIN_DRUG' WHERE order_letter_kind = 'REGULAR' AND (name ILIKE '%obat-obat tertentu%' OR name ILIKE '%obat obat tertentu%' OR name ILIKE 'OOT')`
+  await prisma.$executeRaw`UPDATE mst_medicine_types SET is_controlled = true, required_prescription = true WHERE is_controlled = false AND name ~* '(narkoti|psikotropi|prekursor|precursor|psychotropic|narcotic)'`
+  await prisma.$executeRaw`UPDATE mst_medicine_types SET required_prescription = true WHERE order_letter_kind IN ('NARCOTIC', 'PSYCHOTROPIC') AND required_prescription = false`
+  // Not expressible in schema.prisma, so `db push` never creates it.
+  await prisma.$executeRawUnsafe(
+    `CREATE UNIQUE INDEX IF NOT EXISTS "trx_cashier_shifts_one_open_per_cashier" ON "trx_cashier_shifts"("pharmacy_id", "user_id") WHERE "status" = 'OPEN'`
+  )
 
   // ── Summary ───────────────────────────────────────────────────────────────
   console.log('\nCore seed complete!')
