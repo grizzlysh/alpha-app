@@ -1191,6 +1191,14 @@ export const MESSAGES: Record<MessageCode, BilingualMessage> = {
     en: 'Cabinet position updated successfully',
     id: 'Posisi lemari berhasil diperbarui',
   },
+  INVENTORY_LOCATE_FETCHED: {
+    en: 'Medicine locations fetched successfully',
+    id: 'Lokasi obat berhasil diambil',
+  },
+  INVENTORY_STOCK_RELOCATED: {
+    en: 'Batch location updated successfully',
+    id: 'Lokasi batch berhasil diperbarui',
+  },
 
   PLACEMENT_REQUIRED: {
     en: 'A placement in your pharmacy is required to create a user',

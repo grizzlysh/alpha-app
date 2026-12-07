@@ -1,17 +1,19 @@
 export type ExpiryStatus = 'OK' | 'EXPIRING_SOON' | 'EXPIRED'
 
+/** One batch of a medicine in one place; a batch received on several invoices is merged. */
 export interface BinItemResponse {
+  /** First stock detail of the batch. */
   uuid: string
+  /** Every stock detail merged into this batch; moving the batch moves them all. */
+  stockDetailUuids: string[]
   batchNumber: string
   barcode: string
   expiryDate: Date
   expiryStatus: ExpiryStatus
-  quantityPieces: number
   remainingPieces: number
-  quantityBox: number
   quantityPerBox: number
   medicine: { uuid: string; name: string; unit: string }
-  distributor: { uuid: string; name: string }
+  distributors: { uuid: string; name: string }[]
 }
 
 export interface BinNode {
@@ -19,7 +21,10 @@ export interface BinNode {
   name: string
   code: string
   status: string
+  /** Batches in stock in this bin. */
   itemCount: number
+  expiringCount: number
+  expiredCount: number
 }
 
 export interface ShelfNode {
@@ -44,4 +49,28 @@ export interface CabinetNode {
   height: number | null
   rotation: Rotation | null
   shelves: ShelfNode[]
+}
+
+export interface LocationRef {
+  uuid: string
+  name: string
+  code: string
+}
+
+export interface MedicineLocation {
+  cabinet: LocationRef
+  shelf: LocationRef
+  bin: LocationRef
+  pieces: number
+  nearestExpiry: Date
+  /** Worst expiry status of the batches in this bin. */
+  expiryStatus: ExpiryStatus
+}
+
+export interface LocateResult {
+  medicine: { uuid: string; name: string; unit: string }
+  totalPieces: number
+  /** Stock with no bin yet. */
+  unplacedPieces: number
+  locations: MedicineLocation[]
 }

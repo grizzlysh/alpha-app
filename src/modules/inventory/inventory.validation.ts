@@ -11,6 +11,18 @@ export const updateCabinetPositionSchema = z.object({
   rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
 })
 
+export const locateQuerySchema = z.object({
+  search: z.string().trim().min(2, { message: 'Type at least 2 characters' }).max(100),
+})
+
+export const relocateStockSchema = z.object({
+  stockDetailUuids: z.array(z.uuid()).min(1).max(200),
+  /** null takes the batches off any bin. */
+  binUuid: z.uuid().nullable(),
+})
+
 export type Rotation = typeof rotationValues[number]
 
 export type UpdateCabinetPositionInput = z.infer<typeof updateCabinetPositionSchema>
+export type LocateQueryInput = z.infer<typeof locateQuerySchema>
+export type RelocateStockInput = z.infer<typeof relocateStockSchema>
