@@ -1,4 +1,4 @@
-# Pharmacy App — Backend
+# emara — Backend
 
 REST API for a multi-tenant pharmacy SaaS built with Node.js, Express, TypeScript, Prisma, and PostgreSQL.
 
