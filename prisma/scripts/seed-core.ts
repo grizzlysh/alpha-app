@@ -258,9 +258,9 @@ async function main() {
   // ── 5. System parameters ──────────────────────────────────────────────────
   console.log('Creating system parameters...')
   const systemParams = [
-    { key: 'APP_NAME',                    value: 'Alpha Pharmacy',         dataType: DataType.STRING,  description: 'Application display name' },
+    { key: 'APP_NAME',                    value: 'emara',                  dataType: DataType.STRING,  description: 'Application display name' },
     { key: 'APP_VERSION',                 value: '1.0.0',                  dataType: DataType.STRING,  description: 'Current application version' },
-    { key: 'SUPPORT_EMAIL',               value: 'support@alphapharma.id', dataType: DataType.STRING,  description: 'Support contact email shown to users' },
+    { key: 'SUPPORT_EMAIL',               value: 'support@emara.id', dataType: DataType.STRING,  description: 'Support contact email shown to users' },
     { key: 'DEFAULT_LANGUAGE',            value: 'id',                     dataType: DataType.STRING,  description: 'Default UI language (id = Bahasa Indonesia)' },
     { key: 'DEFAULT_TIMEZONE',            value: 'Asia/Jakarta',           dataType: DataType.STRING,  description: 'Default timezone for date/time display' },
     { key: 'DEFAULT_CURRENCY',            value: 'IDR',                    dataType: DataType.STRING,  description: 'Currency code used across the platform' },
