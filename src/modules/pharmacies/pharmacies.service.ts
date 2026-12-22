@@ -1,4 +1,5 @@
-import { AppRole, PlatformRole, Prisma, RecordStatus } from '@prisma/client'
+import { AppRole, PharmacyCategory, PlatformRole, Prisma, RecordStatus } from '@prisma/client'
+import { PATIENT_CARE_MODE_KEY } from '@constants/defaultCatalog'
 import bcrypt from 'bcryptjs'
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library'
 import { prisma } from '@config/db'
@@ -280,6 +281,9 @@ export const createPharmacy = async (
         }
 
         // ── Starting data ──
+        // Patient services: the owner's choice for an APOTEK; other categories always get everything.
+        const careModeOverride: Record<string, string> =
+          data.patientCareMode && data.category === PharmacyCategory.APOTEK ? { [PATIENT_CARE_MODE_KEY]: data.patientCareMode } : {}
         let copied: PharmacyCreateResult['copied'] = null
         if (source) {
           const result = await copyCatalog(tx, source.id, created.id, userId)
@@ -292,10 +296,10 @@ export const createPharmacy = async (
           // Same pricing and policy settings as the source branch (receipt header excepted).
           const sourceParams = await tx.businessParameter.findMany({ where: { pharmacyId: source.id }, select: { key: true, value: true } })
           const values = Object.fromEntries(sourceParams.map((p) => [p.key, p.value]))
-          await ensureBusinessParams(tx, created.id, userId, { ...values, RECEIPT_HEADER: data.name })
+          await ensureBusinessParams(tx, created.id, userId, { ...values, RECEIPT_HEADER: data.name, ...careModeOverride })
         } else {
           await seedDefaultClassifications(tx, created.id, userId)
-          await ensureBusinessParams(tx, created.id, userId, { RECEIPT_HEADER: data.name })
+          await ensureBusinessParams(tx, created.id, userId, { RECEIPT_HEADER: data.name, ...careModeOverride })
         }
         await ensureWalkInCustomer(tx, created.id, userId)
 

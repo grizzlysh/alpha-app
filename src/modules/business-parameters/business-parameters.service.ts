@@ -1,7 +1,8 @@
-import { DataType, Prisma } from '@prisma/client'
+import { DataType, PharmacyCategory, Prisma } from '@prisma/client'
 import { prisma } from '@config/db'
 import { audit } from '@utils/audit'
-import { MEDICINE_NAME_FORMAT_KEY, NAME_CASES, NAME_DISPLAY_CASE_KEY } from '@constants/defaultCatalog'
+import { MEDICINE_NAME_FORMAT_KEY, NAME_CASES, NAME_DISPLAY_CASE_KEY, PATIENT_CARE_MODE_KEY } from '@constants/defaultCatalog'
+import { isPatientCareMode } from '@utils/patientCare'
 import { applyNames, duplicateNames, isMedicineNameFormat, plannedNames } from '@utils/medicineName'
 import {
   BusinessParameterQueryInput,
@@ -103,6 +104,11 @@ export const updateBusinessParameter = async (
   assertValueMatchesType(existing.dataType, data.value)
   if (existing.key === NAME_DISPLAY_CASE_KEY && !(NAME_CASES as readonly string[]).includes(data.value)) {
     throw new BadRequestException('Value must be one of UPPER, TITLE, LOWER, AS_TYPED')
+  }
+  if (existing.key === PATIENT_CARE_MODE_KEY) {
+    if (!isPatientCareMode(data.value)) throw new BadRequestException('PATIENT_CARE_MODE_INVALID')
+    const pharmacy = await prisma.pharmacy.findUnique({ where: { id: pharmacyId }, select: { category: true } })
+    if (pharmacy?.category !== PharmacyCategory.APOTEK) throw new BadRequestException('PATIENT_CARE_MODE_LOCKED')
   }
   if (existing.key === MEDICINE_NAME_FORMAT_KEY && !isMedicineNameFormat(data.value)) {
     throw new BadRequestException('Value must be one of NAME_STRENGTH_SHAPE, NAME_SHAPE_STRENGTH, NAME_STRENGTH')

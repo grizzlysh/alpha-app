@@ -69,6 +69,17 @@ export const MEDICINE_NAME_FORMATS = ['NAME_STRENGTH_SHAPE', 'NAME_SHAPE_STRENGT
 export type MedicineNameFormat = (typeof MEDICINE_NAME_FORMATS)[number]
 export const MEDICINE_NAME_FORMAT_KEY = 'MEDICINE_NAME_FORMAT'
 
+/**
+ * Patient services an APOTEK offers, from least to most. Clinics, hospitals and
+ * puskesmas always get CLINIC; the setting only applies to category APOTEK.
+ * - PHARMACY_ONLY: patient notes (allergies, blood type, emergency contact) and medication history
+ * - HEALTH_CHECK:  + health checks (vital signs, blood glucose, cholesterol, uric acid) without a doctor
+ * - CLINIC:        + doctor's practice (queue, triage, exam, diagnosis, prescribing from a visit)
+ */
+export const PATIENT_CARE_MODES = ['PHARMACY_ONLY', 'HEALTH_CHECK', 'CLINIC'] as const
+export type PatientCareMode = (typeof PATIENT_CARE_MODES)[number]
+export const PATIENT_CARE_MODE_KEY = 'PATIENT_CARE_MODE'
+
 export const DEFAULT_BUSINESS_PARAMS: DefaultBusinessParam[] = [
   { key: 'MARGIN_PERCENTAGE',         value: '20',    dataType: DataType.PERCENTAGE, description: 'Default selling price margin applied over purchase price' },
   { key: 'PPN_PERCENTAGE_SELL',       value: '11',    dataType: DataType.PERCENTAGE, description: 'PPN percentage charged to patients on sales (output VAT)' },
@@ -85,6 +96,7 @@ export const DEFAULT_BUSINESS_PARAMS: DefaultBusinessParam[] = [
   { key: 'RECEIPT_HEADER',            value: '',      dataType: DataType.STRING,     description: 'Header text printed on patient receipts' },
   { key: 'NAME_DISPLAY_CASE',         value: 'UPPER', dataType: DataType.STRING,     description: 'How names are displayed and printed: UPPER, TITLE, LOWER or AS_TYPED' },
   { key: 'MEDICINE_NAME_FORMAT',      value: 'NAME_STRENGTH_SHAPE', dataType: DataType.STRING, description: 'How medicine names are put together: NAME_STRENGTH_SHAPE, NAME_SHAPE_STRENGTH or NAME_STRENGTH' },
+  { key: 'PATIENT_CARE_MODE',         value: 'CLINIC', dataType: DataType.STRING,    description: 'Patient services for an APOTEK: PHARMACY_ONLY, HEALTH_CHECK or CLINIC (clinics, hospitals and puskesmas always use CLINIC)' },
   { key: 'RESTRICTED_SALE_LIMIT',     value: '10',    dataType: DataType.NUMBER,     description: 'Most pieces of one precursor or obat-obat tertentu medicine sold per sale without a prescription (0 = no limit)' },
   { key: 'CASHIER_SHIFT_ENABLED',     value: 'false', dataType: DataType.BOOLEAN,    description: 'Cashiers open a shift with the drawer cash before selling and close it by counting the drawer' },
   { key: 'CASHIER_SHIFT_OPENING_CASH', value: '0',    dataType: DataType.NUMBER,     description: 'Opening cash (float) suggested when a shift is opened' },

@@ -6,6 +6,7 @@ import { NotFoundException } from '@exceptions/NotFoundException'
 import { BadRequestException } from '@exceptions/BadRequestException'
 import { ConflictException } from '@exceptions/ConflictException'
 import { PaginationMeta } from '@interfaces/common.interface'
+import { getPatientCareMode, patientCareAtLeast } from '@utils/patientCare'
 
 // ── Selects ───────────────────────────────────────────
 
@@ -61,6 +62,9 @@ const visitSelect = {
   temperatureCelsius: true,
   pulsePerMinute: true,
   oxygenSaturation: true,
+  bloodGlucose: true,
+  cholesterol: true,
+  uricAcid: true,
   triagedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -73,6 +77,17 @@ const visitSelect = {
 }
 
 // ── Helpers ───────────────────────────────────────────
+
+/** Fields only a doctor's practice records; a health check keeps to vital signs, lab results and notes. */
+const DOCTOR_VISIT_FIELDS = ['chiefComplaint', 'findings', 'diagnosis', 'advice', 'doctorUuid', 'prescriptionUuid'] as const
+
+const assertVisitFieldsAllowed = async (data: UpdateVisitInput, pharmacyId: number): Promise<void> => {
+  const used = DOCTOR_VISIT_FIELDS.some((f) => data[f] !== undefined && data[f] !== null && data[f] !== '')
+  if (!used) return
+  if (!patientCareAtLeast(await getPatientCareMode(pharmacyId), 'CLINIC')) {
+    throw new BadRequestException('VISIT_DOCTOR_FIELDS_NEED_CLINIC')
+  }
+}
 
 const resolveRecord = async (customerUuid: string, pharmacyId: number) => {
   const customer = await prisma.customer.findFirst({
@@ -286,6 +301,7 @@ export const createVisit = async (
   userId: number
 ): Promise<MedicalVisitResponse> => {
   const existing = await resolveRecord(customerUuid, pharmacyId)
+  await assertVisitFieldsAllowed(data, pharmacyId)
 
   const prescriptionId = await resolveVisitPrescriptionId(data.prescriptionUuid, existing, pharmacyId)
   const doctorId = await resolveVisitDoctorId(data.doctorUuid, pharmacyId)
@@ -308,6 +324,9 @@ export const createVisit = async (
       temperatureCelsius: visitData.temperatureCelsius,
       pulsePerMinute: visitData.pulsePerMinute,
       oxygenSaturation: visitData.oxygenSaturation,
+      bloodGlucose: visitData.bloodGlucose,
+      cholesterol: visitData.cholesterol,
+      uricAcid: visitData.uricAcid,
       prescriptionId,
       doctorId,
       // Entered after the fact from the medical record: already complete.
@@ -334,6 +353,7 @@ export const updateVisit = async (
     select: { id: true },
   })
   if (!existingVisit) throw new NotFoundException('Medical visit not found')
+  await assertVisitFieldsAllowed(data, pharmacyId)
 
   const prescriptionId = await resolveVisitPrescriptionId(data.prescriptionUuid, existing, pharmacyId, existingVisit.id)
   const doctorId = await resolveVisitDoctorId(data.doctorUuid, pharmacyId)

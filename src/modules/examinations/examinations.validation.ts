@@ -9,6 +9,10 @@ const vitalFields = {
   temperatureCelsius: z.number().min(25).max(45).nullable().optional(),
   pulsePerMinute: z.number().int().positive().max(300).nullable().optional(),
   oxygenSaturation: z.number().int().min(50).max(100).nullable().optional(),
+  // Optional health-check results (mg/dL).
+  bloodGlucose: z.number().int().min(10).max(1000).nullable().optional(),
+  cholesterol: z.number().int().min(30).max(1000).nullable().optional(),
+  uricAcid: z.number().min(0.5).max(30).nullable().optional(),
 }
 
 const examFields = {

@@ -41,6 +41,9 @@ export interface MedicalVisitResponse {
   temperatureCelsius: number | null
   pulsePerMinute: number | null
   oxygenSaturation: number | null
+  bloodGlucose: number | null
+  cholesterol: number | null
+  uricAcid: number | null
   triagedAt: Date | null
   status: string
   queueNumber: number | null

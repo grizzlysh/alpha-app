@@ -42,6 +42,9 @@ const examSelect = {
   temperatureCelsius: true,
   pulsePerMinute: true,
   oxygenSaturation: true,
+  bloodGlucose: true,
+  cholesterol: true,
+  uricAcid: true,
   doctor: { select: { uuid: true, name: true } },
   prescription: {
     select: {
@@ -101,6 +104,9 @@ const format = (v: ExamRow): ExaminationResponse => ({
   temperatureCelsius: num(v.temperatureCelsius),
   pulsePerMinute: v.pulsePerMinute,
   oxygenSaturation: v.oxygenSaturation,
+  bloodGlucose: v.bloodGlucose,
+  cholesterol: v.cholesterol,
+  uricAcid: num(v.uricAcid),
   doctor: v.doctor,
   prescription: v.prescription,
   patient: {
@@ -188,6 +194,9 @@ const vitalFieldData = (data: TriageInput) => ({
   ...(data.temperatureCelsius !== undefined && { temperatureCelsius: data.temperatureCelsius }),
   ...(data.pulsePerMinute !== undefined && { pulsePerMinute: data.pulsePerMinute }),
   ...(data.oxygenSaturation !== undefined && { oxygenSaturation: data.oxygenSaturation }),
+  ...(data.bloodGlucose !== undefined && { bloodGlucose: data.bloodGlucose }),
+  ...(data.cholesterol !== undefined && { cholesterol: data.cholesterol }),
+  ...(data.uricAcid !== undefined && { uricAcid: data.uricAcid }),
 })
 
 const examFieldData = (data: SaveExamInput) => ({

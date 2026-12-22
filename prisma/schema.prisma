@@ -1741,6 +1741,12 @@ model MedicalVisit {
   pulsePerMinute     Int?        @map("pulse_per_minute")
   /// SpO2 in percent.
   oxygenSaturation   Int?        @map("oxygen_saturation")
+  /// Blood glucose in mg/dL (optional health check).
+  bloodGlucose       Int?        @map("blood_glucose")
+  /// Total cholesterol in mg/dL (optional health check).
+  cholesterol        Int?        @map("cholesterol")
+  /// Uric acid in mg/dL (optional health check).
+  uricAcid           Decimal?    @map("uric_acid") @db.Decimal(4, 1)
   /// Doctor's physical examination findings.
   findings           String?
   /// Treatment, advice and follow-up given by the doctor.

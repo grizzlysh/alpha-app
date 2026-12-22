@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PATIENT_CARE_MODES } from '@constants/defaultCatalog'
 import { RecordStatus, PharmacyCategory } from '@prisma/client'
 
 export const pharmacyQuerySchema = z.object({
@@ -29,6 +30,8 @@ export const createPharmacySchema = z.object({
   address: requiredText('Address'),
   location: requiredText('Location'),
   email: z.string().trim().toLowerCase().email({ message: 'Invalid email' }).optional(),
+  /** Patient services for an APOTEK (ignored for other categories, which always get CLINIC). */
+  patientCareMode: z.enum(PATIENT_CARE_MODES).optional(),
 
   // ── Onboarding extras, all created in the same transaction ──
   /** Business license (SIA). Can also be added later from the pharmacy detail. */

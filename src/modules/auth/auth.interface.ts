@@ -1,4 +1,4 @@
-import { MedicineNameFormat, NameCase } from '@constants/defaultCatalog'
+import { MedicineNameFormat, NameCase, PatientCareMode } from '@constants/defaultCatalog'
 import { Request } from 'express'
 import { PlatformRole, AppRole } from '@prisma/client'
 import { PharmacyItem } from '@interfaces/pharmacy.interface'
@@ -88,6 +88,8 @@ export interface CurrentPharmacyData {
   nameCase: NameCase
   /** How structured medicine names are put together (MEDICINE_NAME_FORMAT). */
   medicineNameFormat: MedicineNameFormat
+  /** Patient services this pharmacy offers (PATIENT_CARE_MODE; always CLINIC unless category APOTEK). */
+  patientCareMode: PatientCareMode
 }
 
 export interface LoginResponse {

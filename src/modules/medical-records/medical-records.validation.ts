@@ -30,6 +30,10 @@ export const createVisitSchema = z.object({
   temperatureCelsius: z.number().optional(),
   pulsePerMinute: z.number().int().positive().optional(),
   oxygenSaturation: z.number().int().min(50).max(100).optional(),
+  // Optional health-check results (mg/dL); null clears on update.
+  bloodGlucose: z.number().int().min(10).max(1000).nullable().optional(),
+  cholesterol: z.number().int().min(30).max(1000).nullable().optional(),
+  uricAcid: z.number().min(0.5).max(30).nullable().optional(),
   // null unlinks the prescription on update
   prescriptionUuid: z.string().uuid().nullable().optional(),
   doctorUuid: z.string().uuid().optional(),

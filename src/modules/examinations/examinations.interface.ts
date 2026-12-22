@@ -42,6 +42,9 @@ export interface ExaminationResponse {
   temperatureCelsius: number | null
   pulsePerMinute: number | null
   oxygenSaturation: number | null
+  bloodGlucose: number | null
+  cholesterol: number | null
+  uricAcid: number | null
   doctor: { uuid: string; name: string } | null
   prescription: {
     uuid: string

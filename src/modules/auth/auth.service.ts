@@ -6,6 +6,7 @@ import { prisma } from '@config/db'
 import { audit } from '@utils/audit'
 import { NAME_CASES, NAME_DISPLAY_CASE_KEY, NameCase } from '@constants/defaultCatalog'
 import { getMedicineNameFormat } from '@utils/medicineName'
+import { getPatientCareMode } from '@utils/patientCare'
 import { env } from '@config/env'
 import { LoginInput, SelectPharmacyInput } from './auth.validation'
 import {
@@ -364,6 +365,7 @@ export const selectPharmacy = async (
     permissions: toPermissionMap(permissions),
     nameCase: await getNameCase(pharmacy.id),
     medicineNameFormat: await getMedicineNameFormat(pharmacy.id),
+    patientCareMode: await getPatientCareMode(pharmacy.id),
   }
 
   return {
@@ -534,6 +536,7 @@ export const getMe = async (
     permissions: toPermissionMap(permissions),
     nameCase: await getNameCase(pharmacyId),
     medicineNameFormat: await getMedicineNameFormat(pharmacyId),
+    patientCareMode: await getPatientCareMode(pharmacyId),
   }
 
   return { user: userData, currentPharmacy }

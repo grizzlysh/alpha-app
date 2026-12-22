@@ -1353,4 +1353,9 @@ export const MESSAGES: Record<MessageCode, BilingualMessage> = {
   SHIFT_DIFFERENCE_NOTE_REQUIRED: { en: 'The counted cash differs from the expected amount: add a note', id: 'Uang terhitung berbeda dengan yang seharusnya: isi catatan penjelasan' },
   AUDIT_LOGS_FETCHED: { en: 'Activity log fetched', id: 'Log aktivitas berhasil diambil' },
   SHIFT_CLOSED_PAYMENT_LOCKED: { en: 'This payment belongs to a closed shift and can no longer be changed', id: 'Pembayaran ini masuk shift yang sudah ditutup dan tidak bisa diubah lagi' },
+  PATIENT_CARE_NOT_AVAILABLE: { en: 'This service is turned off for this pharmacy (see Patient services in business parameters)', id: 'Layanan ini tidak aktif di apotek ini (lihat Layanan pasien di parameter bisnis)' },
+  VISIT_DOCTOR_FIELDS_NEED_CLINIC: { en: 'Doctor, complaint, findings, diagnosis and advice need the doctor\'s practice service', id: 'Dokter, keluhan, temuan, diagnosis dan saran hanya untuk layanan praktik dokter' },
+  ROLE_NEEDS_CLINIC: { en: 'Doctor and nurse roles need the doctor\'s practice service', id: 'Role dokter dan perawat hanya untuk layanan praktik dokter' },
+  PATIENT_CARE_MODE_LOCKED: { en: 'Clinics, hospitals and puskesmas always offer every patient service', id: 'Klinik, rumah sakit dan puskesmas selalu memakai semua layanan pasien' },
+  PATIENT_CARE_MODE_INVALID: { en: 'Value must be one of PHARMACY_ONLY, HEALTH_CHECK, CLINIC', id: 'Nilai harus PHARMACY_ONLY, HEALTH_CHECK atau CLINIC' },
 }

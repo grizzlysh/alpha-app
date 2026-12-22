@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { authenticate } from '@middlewares/auth'
 import { requirePharmacyAccess, requirePermission } from '@middlewares/roleGuard'
 import { PERMISSIONS } from '@constants/permissions'
+import { requirePatientCare } from '@middlewares/patientCare'
 import {
   getQueueController,
   getExaminationController,
@@ -16,7 +17,8 @@ import {
 
 const router = Router()
 
-router.use(authenticate, requirePharmacyAccess)
+// The doctor's practice: only where the pharmacy offers it (PATIENT_CARE_MODE = CLINIC).
+router.use(authenticate, requirePharmacyAccess, requirePatientCare('CLINIC'))
 
 // Queue (front desk + doctor)
 router.get('/', requirePermission(PERMISSIONS.EXAMINATIONS_READ), getQueueController)

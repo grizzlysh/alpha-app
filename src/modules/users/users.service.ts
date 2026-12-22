@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { generateTemporaryPassword } from '@utils/tempPassword';
 import { signerPlacementWhere, SignerLevel } from '@utils/signer';
 import { prisma } from '@config/db';
+import { getPatientCareMode, patientCareAtLeast } from '@utils/patientCare';
 import { BadRequestException } from '@exceptions/BadRequestException';
 import { ConflictException } from '@exceptions/ConflictException';
 import { ForbiddenException } from '@exceptions/ForbiddenException';
@@ -231,6 +232,14 @@ async function resolveAssignableRole(roleUuid: string, pharmacyId: number) {
     throw new BadRequestException('ROLE_NOT_IN_PHARMACY');
   }
   return role;
+}
+
+/** Doctors and nurses only work where the pharmacy runs a doctor's practice (PATIENT_CARE_MODE = CLINIC). */
+async function assertRoleFitsPatientCare(roleType: AppRole, pharmacyId: number): Promise<void> {
+  if (roleType !== AppRole.DOCTOR && roleType !== AppRole.NURSE) return;
+  if (!patientCareAtLeast(await getPatientCareMode(pharmacyId), 'CLINIC')) {
+    throw new BadRequestException('ROLE_NEEDS_CLINIC');
+  }
 }
 
 // ─── Me ───────────────────────────────────────────────────────────────────────
@@ -550,6 +559,7 @@ export async function createUser(
   }
 
   const role = await resolveAssignableRole(body.placement.roleUuid, pharmacy.id);
+  await assertRoleFitsPatientCare(role.type, pharmacy.id);
 
   if (role.type === AppRole.OWNER && callerPlatformRole !== 'PLATFORM_ADMIN') {
     throw new ForbiddenException('CANNOT_ASSIGN_OWNER_ROLE');
@@ -843,6 +853,7 @@ export async function createPlacement(
   }
 
   const role = await resolveAssignableRole(body.roleUuid, pharmacy.id);
+  await assertRoleFitsPatientCare(role.type, pharmacy.id);
 
   if (role.type === AppRole.OWNER && callerPlatformRole !== 'PLATFORM_ADMIN') {
     throw new ForbiddenException('CANNOT_ASSIGN_OWNER_ROLE');
@@ -953,6 +964,8 @@ export async function updatePlacement(
   }
 
   const currentRole = await prisma.role.findUnique({ where: { id: placement.roleId }, select: { type: true } });
+  // Only a change of role is checked: an existing doctor's placement stays editable.
+  if (newRoleType && newRoleType !== currentRole!.type) await assertRoleFitsPatientCare(newRoleType, placement.pharmacyId);
   const effectiveRoleType = newRoleType ?? currentRole!.type;
   const isHeadPharmacist = headPharmacistFlag(effectiveRoleType, body.isHeadPharmacist, placement.isHeadPharmacist);
   if (isHeadPharmacist && !placement.isHeadPharmacist) {
