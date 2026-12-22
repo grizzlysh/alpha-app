@@ -90,6 +90,8 @@ export interface CurrentPharmacyData {
   medicineNameFormat: MedicineNameFormat
   /** Patient services this pharmacy offers (PATIENT_CARE_MODE; always CLINIC unless category APOTEK). */
   patientCareMode: PatientCareMode
+  /** Days ahead a batch counts as expiring soon (EXPIRY_ALERT_DAYS). */
+  expiryAlertDays: number
 }
 
 export interface LoginResponse {

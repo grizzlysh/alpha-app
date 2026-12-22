@@ -4,6 +4,7 @@ import crypto from 'crypto'
 import { AppRole, PlatformRole } from '@prisma/client'
 import { prisma } from '@config/db'
 import { audit } from '@utils/audit'
+import { getExpiryAlertDays } from '@utils/expiryAlert'
 import { NAME_CASES, NAME_DISPLAY_CASE_KEY, NameCase } from '@constants/defaultCatalog'
 import { getMedicineNameFormat } from '@utils/medicineName'
 import { getPatientCareMode } from '@utils/patientCare'
@@ -366,6 +367,7 @@ export const selectPharmacy = async (
     nameCase: await getNameCase(pharmacy.id),
     medicineNameFormat: await getMedicineNameFormat(pharmacy.id),
     patientCareMode: await getPatientCareMode(pharmacy.id),
+    expiryAlertDays: await getExpiryAlertDays(pharmacy.id),
   }
 
   return {
@@ -537,6 +539,7 @@ export const getMe = async (
     nameCase: await getNameCase(pharmacyId),
     medicineNameFormat: await getMedicineNameFormat(pharmacyId),
     patientCareMode: await getPatientCareMode(pharmacyId),
+    expiryAlertDays: await getExpiryAlertDays(pharmacyId),
   }
 
   return { user: userData, currentPharmacy }

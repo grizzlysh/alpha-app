@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon'
 import { prisma } from '@config/db'
+import { getExpiryAlertDays } from '@utils/expiryAlert'
 import { audit, diffFields } from '@utils/audit'
 import { getTimezone } from '@utils/generateDocNumbers'
 import { resolveSigner } from '@utils/signer'
@@ -39,14 +40,6 @@ const getEffectiveSellingPrice = (
   return parseFloat(
     (sellingPrice ?? calculatedPrice).toString()
   )
-}
-
-const getExpiryAlertDays = async (pharmacyId: number): Promise<number> => {
-  const param = await prisma.businessParameter.findUnique({
-    where: { pharmacyId_key: { pharmacyId, key: 'EXPIRY_ALERT_DAYS' } },
-    select: { value: true },
-  })
-  return parseInt(param?.value ?? '90')
 }
 
 const getLowStockThreshold = async (pharmacyId: number): Promise<number> => {
@@ -327,7 +320,7 @@ export const getStocks = async (
   pharmacyId: number,
   query: StockQueryInput
 ): Promise<{ data: StockResponse[]; meta: PaginationMeta }> => {
-  const { search, isLowStock, isExpiringSoon, sortBy, sortOrder, page, limit } = query
+  const { search, isLowStock, isExpiringSoon, isExpired, sortBy, sortOrder, page, limit } = query
 
   const skip = (page - 1) * limit
   const [expiryAlertDays, lowStockThreshold] = await Promise.all([
@@ -335,9 +328,12 @@ export const getStocks = async (
     getLowStockThreshold(pharmacyId),
   ])
 
-  const expiryAlertDate = new Date()
+  const now = new Date()
+  const expiryAlertDate = new Date(now)
   expiryAlertDate.setDate(expiryAlertDate.getDate() + expiryAlertDays)
 
+  // "Expiring soon" is still sellable (not yet past its date); "expired" has
+  // a batch past its date still on the shelf.
   const where: any = {
     pharmacyId,
     ...(search && {
@@ -348,7 +344,15 @@ export const getStocks = async (
     ...(isExpiringSoon === 'true' && {
       details: {
         some: {
-          expiryDate: { lte: expiryAlertDate },
+          expiryDate: { gt: now, lte: expiryAlertDate },
+          quantityPieces: { gt: 0 },
+        },
+      },
+    }),
+    ...(isExpired === 'true' && {
+      details: {
+        some: {
+          expiryDate: { lte: now },
           quantityPieces: { gt: 0 },
         },
       },

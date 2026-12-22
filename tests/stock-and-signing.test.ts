@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import { prisma } from '../src/config/db'
 import { NEW_PASSWORD, PharmacyFixture, addStaff, as, createPharmacy, enter, futureDate } from './helpers'
 
 // One pharmacy with a Head Pharmacist, a Pharmacist, a Cashier and an Admin,
@@ -127,5 +128,37 @@ describe('allergy check', () => {
     const res = await as(f.owner).post(`/api/customers/${customerUuid}/allergy-check`, { items: [{ medicineUuid: regularUuid }] })
     expect(res.body.data).toHaveLength(1)
     expect(res.body.data[0]).toMatchObject({ allergenName: 'Paracetamol', severity: 'SEVERE' })
+  })
+})
+
+describe('expiry filters', () => {
+  it('splits "expiring soon" from "expired", and sends the alert window with the pharmacy', async () => {
+    await as(f.owner).post('/api/catalog/import', {
+      medicines: [
+        { name: 'Amoksisilin ED', unit: 'Strip', shape: 'Kapsul', type: 'Obat Keras', class: 'Antibiotik', ingredients: ['amoxicillin'] },
+        { name: 'Vitamin Segera', unit: 'Strip', shape: 'Tablet', type: 'Obat Bebas', class: 'Vitamin', ingredients: ['ascorbic acid'] },
+      ],
+    })
+    const rows = [
+      { medicine: 'Amoksisilin ED', batchNumber: 'ED-1', expiryDate: futureDate(), quantityPieces: 5, purchasePrice: 500, distributor: 'PT Tes Farma' },
+      { medicine: 'Vitamin Segera', batchNumber: 'SOON-1', expiryDate: futureDate(), quantityPieces: 5, purchasePrice: 500, distributor: 'PT Tes Farma' },
+    ]
+    const opened = await as(f.owner).post('/api/data-transfer/opening-stock', { signedByUuid: pharmacist.uuid, rows })
+    expect(opened.body.data.created).toBe(2)
+    const day = 24 * 60 * 60 * 1000
+    await prisma.stockDetail.updateMany({ where: { stock: { medicine: { name: 'Amoksisilin ED' } } }, data: { expiryDate: new Date(Date.now() - 3 * day) } })
+    await prisma.stockDetail.updateMany({ where: { stock: { medicine: { name: 'Vitamin Segera' } } }, data: { expiryDate: new Date(Date.now() + 5 * day) } })
+
+    const names = async (q: string) =>
+      (await as(f.owner).get(`/api/stock?limit=100&${q}`)).body.data.map((s: { medicine: { name: string } }) => s.medicine.name)
+    const expired = await names('isExpired=true')
+    const soon = await names('isExpiringSoon=true')
+    expect(expired).toContain('Amoksisilin ED')
+    expect(expired).not.toContain('Vitamin Segera')
+    expect(soon).toContain('Vitamin Segera')
+    expect(soon).not.toContain('Amoksisilin ED')
+
+    const me = await as(f.owner).get('/api/auth/me')
+    expect(me.body.data.currentPharmacy.expiryAlertDays).toBe(30)
   })
 })

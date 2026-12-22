@@ -2,6 +2,7 @@ import { prisma } from '@config/db'
 import { NotFoundException } from '@exceptions/NotFoundException'
 import { BadRequestException } from '@exceptions/BadRequestException'
 import { audit } from '@utils/audit'
+import { getExpiryAlertDays } from '@utils/expiryAlert'
 import { RelocateStockInput, UpdateCabinetPositionInput } from './inventory.validation'
 import {
   BinItemResponse,
@@ -12,19 +13,7 @@ import {
   Rotation,
 } from './inventory.interface'
 
-const DEFAULT_EXPIRY_ALERT_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
-
-// Same window the daily expiry alert uses, so the floor plan and the
-// notifications agree on what "expiring soon" means.
-const getExpiryAlertDays = async (pharmacyId: number): Promise<number> => {
-  const param = await prisma.businessParameter.findUnique({
-    where: { pharmacyId_key: { pharmacyId, key: 'EXPIRY_ALERT_DAYS' } },
-    select: { value: true },
-  })
-  const days = parseInt(param?.value ?? '')
-  return Number.isFinite(days) && days >= 0 ? days : DEFAULT_EXPIRY_ALERT_DAYS
-}
 
 const expiryStatusOf = (expiryDate: Date, alertDays: number, now = new Date()): ExpiryStatus => {
   if (expiryDate < now) return 'EXPIRED'
