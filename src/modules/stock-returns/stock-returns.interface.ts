@@ -146,7 +146,7 @@ export interface StockReturnResponse {
     uuid: string
     name: string
   }
-  signedBy: {
+  signedByUser: {
     uuid: string
     name: string
   } | null
