@@ -112,7 +112,6 @@ export interface MedicineResponse {
   /** The order letter it actually goes on. */
   effectiveOrderLetterKind: OrderLetterKind
   unit: string
-  barcode: string | null
   status: RecordStatus
   medicineShape: MedicineShapeResponse
   medicineType: MedicineTypeResponse

@@ -26,7 +26,6 @@ const medicineSelect = {
   isCustomName: true,
   orderLetterKind: true,
   unit: true,
-  barcode: true,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -89,22 +88,6 @@ const checkDuplicate = async (
   }
 }
 
-/**
- * A medicine barcode must be unique in the pharmacy, among medicines and
- * among batch barcodes, so a scan always means one thing.
- */
-const checkBarcode = async (barcode: string, pharmacyId: number, excludeUuid?: string): Promise<void> => {
-  const [medicine, batch] = await Promise.all([
-    prisma.medicine.findFirst({
-      where: { pharmacyId, barcode, ...(excludeUuid && { NOT: { uuid: excludeUuid } }) },
-      select: { name: true },
-    }),
-    prisma.stockDetail.findFirst({ where: { barcode, stock: { pharmacyId } }, select: { batchNumber: true } }),
-  ])
-  if (medicine) throw new ConflictException(`Barcode already used by ${medicine.name}`)
-  if (batch) throw new ConflictException(`Barcode already used by batch ${batch.batchNumber}`)
-}
-
 const formatResponse = (m: Prisma.MedicineGetPayload<{ select: typeof medicineSelect }>): MedicineResponse => ({
   uuid: m.uuid,
   name: m.name,
@@ -115,7 +98,6 @@ const formatResponse = (m: Prisma.MedicineGetPayload<{ select: typeof medicineSe
   orderLetterKind: m.orderLetterKind,
   effectiveOrderLetterKind: m.orderLetterKind ?? m.type.orderLetterKind,
   unit: m.unit,
-  barcode: m.barcode,
   status: m.status,
   medicineShape: m.shape,
   medicineType: m.type,
@@ -175,7 +157,6 @@ export const getMedicines = async (
     ...(search && {
       OR: [
         { name: { contains: search, mode: 'insensitive' as const } },
-        { barcode: search },
         {
           ingredients: {
             some: {
@@ -230,8 +211,6 @@ export const createMedicine = async (
   userUuid: string,
   userId: number
 ): Promise<MedicineResponse> => {
-  if (data.barcode) await checkBarcode(data.barcode, pharmacyId)
-
   const { shapeId, typeId, medicineClassId } = await resolveMedicineRefs(
     data.medicineShapeUuid,
     data.medicineTypeUuid,
@@ -255,7 +234,6 @@ export const createMedicine = async (
       typeId,
       medicineClassId,
       unit: data.unit,
-      barcode: data.barcode ?? null,
       createdById: userId,
       ingredients: {
         create: data.ingredients.map((i) => ({ ...i, createdById: userId })),
@@ -291,8 +269,6 @@ export const updateMedicine = async (
   if (!existing) {
     throw new NotFoundException('Medicine not found')
   }
-
-  if (data.barcode) await checkBarcode(data.barcode, pharmacyId, uuid)
 
   let shapeId: number | undefined
   let typeId: number | undefined
@@ -350,7 +326,6 @@ export const updateMedicine = async (
       ...(typeId && { typeId }),
       ...(medicineClassId && { medicineClassId }),
       ...(data.unit && { unit: data.unit }),
-      ...(data.barcode !== undefined && { barcode: data.barcode }),
       ...(data.status && { status: data.status }),
       updatedById: userId,
       ...(data.ingredients && {

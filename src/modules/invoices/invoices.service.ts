@@ -2,7 +2,7 @@ import { PaymentStatus, PurchaseOrderStatus } from '@prisma/client'
 import { prisma } from '@config/db'
 import { resolveSigner, signerLevelForMedicines } from '@utils/signer'
 import { withDocNumberRetry } from '@utils/generateDocNumbers'
-import { generateBarcode } from '@utils/generateBarcode'
+import { uniqueBatchBarcode } from '@utils/generateBarcode'
 import { AddPaymentInput, CreateInvoiceInput, InvoiceQueryInput, UpdatePaymentHistoryInput } from './invoices.validation'
 import { InvoicePaymentResponse, InvoiceResponse } from './invoices.interface'
 import { NotFoundException } from '@exceptions/NotFoundException'
@@ -491,7 +491,7 @@ export const createInvoice = async (
           invoiceDetailId: detail.id,
           binId: binId ?? undefined,
           batchNumber: detail.batchNumber,
-          barcode: generateBarcode(),
+          barcode: await uniqueBatchBarcode(tx),
           expiryDate: detail.expiryDate,
           quantityPieces: detail.quantityPieces,
           quantityBox: detail.quantityBox,

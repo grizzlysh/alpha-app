@@ -108,7 +108,7 @@ const formatStock = (stock: any, lowStockThreshold: number = 0): StockResponse =
 
 // ── Services ──────────────────────────────────────────
 
-/** Item labels carry the batch code plus "-" and the item number, e.g. 4823519076241835-003. */
+/** Item labels carry the batch code plus "-" and the item number, e.g. 2048315760245-003. */
 const ITEM_CODE = /^(.+)-(\d{1,4})$/
 
 export const searchStockDetails = async (
@@ -119,9 +119,9 @@ export const searchStockDetails = async (
   const { barcode } = query
   if (!barcode) return results
   if (results.length > 0) {
-    return results.map((r) => ({ ...r, scanMatch: r.barcode === barcode ? ('BATCH' as const) : ('MEDICINE' as const) }))
+    return results.map((r) => ({ ...r, scanMatch: 'BATCH' as const }))
   }
-  // Not a batch or medicine code: maybe one item of a batch.
+  // Not a batch code: maybe one item of a batch.
   const item = ITEM_CODE.exec(barcode)
   if (!item) return []
   const batch = await findStockDetails(pharmacyId, { ...query, barcode: item[1] })
@@ -140,8 +140,8 @@ const findStockDetails = async (
     stock: { pharmacyId, ...(medicineUuid && { medicine: { uuid: medicineUuid } }) },
     quantityPieces: { gt: 0 },
     ...((medicineUuid || barcode) && { expiryDate: { gt: new Date() } }),
-    // A scan: the batch with that code, or every sellable batch of the medicine with that code.
-    ...(barcode && { OR: [{ barcode }, { stock: { medicine: { barcode } } }] }),
+    // A scan: the batch with that code.
+    ...(barcode && { barcode }),
     ...(search && !barcode && {
       OR: [
         { stock: { medicine: { name: { contains: search, mode: 'insensitive' } } } },
@@ -172,7 +172,6 @@ const findStockDetails = async (
               uuid: true,
               name: true,
               unit: true,
-              barcode: true,
               shape: { select: { name: true } },
               orderLetterKind: true,
       type: { select: { name: true, requiredPrescription: true, orderLetterKind: true } },
@@ -800,7 +799,6 @@ const batchLabelSelect = {
           uuid: true,
           name: true,
           unit: true,
-          barcode: true,
           shape: { select: { name: true } },
           orderLetterKind: true,
           type: { select: { name: true, isControlled: true, requiredPrescription: true, orderLetterKind: true } },
@@ -820,7 +818,6 @@ const toBatchLabel = (d: Prisma.StockDetailGetPayload<{ select: typeof batchLabe
       uuid: med.uuid,
       name: med.name,
       unit: med.unit,
-      barcode: med.barcode,
       shape: med.shape.name,
       type: med.type.name,
       isControlled: med.type.isControlled,
@@ -860,6 +857,33 @@ export const MAX_LABEL_BATCHES = 300
  * Label data for many batches at once: the batches named, plus every batch
  * still in stock of the medicines named. Ordered by medicine, then earliest expiry.
  */
+/**
+ * The in-stock batches behind the stock list's filter: by medicine name, low
+ * stock (total at or under the reorder level), and for the expiry filters only
+ * the batches that are expiring soon or already expired.
+ */
+const filteredBatchesWhere = async (
+  pharmacyId: number,
+  filter: NonNullable<BatchLabelsInput['filter']>
+): Promise<Prisma.StockDetailWhereInput> => {
+  const now = new Date()
+  let expiryDate: Prisma.DateTimeFilter | undefined
+  if (filter.isExpired) expiryDate = { lte: now }
+  else if (filter.isExpiringSoon) {
+    const alertDate = new Date(now)
+    alertDate.setDate(alertDate.getDate() + (await getExpiryAlertDays(pharmacyId)))
+    expiryDate = { gt: now, lte: alertDate }
+  }
+  return {
+    quantityPieces: { gt: 0 },
+    ...(expiryDate && { expiryDate }),
+    stock: {
+      ...(filter.isLowStock && { totalPieces: { lte: prisma.stock.fields.reorderLevel } }),
+      ...(filter.search && { medicine: { name: { contains: filter.search, mode: 'insensitive' } } }),
+    },
+  }
+}
+
 export const getBatchLabels = async (
   pharmacyId: number,
   data: BatchLabelsInput
@@ -869,6 +893,7 @@ export const getBatchLabels = async (
   if (data.medicineUuids?.length) {
     or.push({ quantityPieces: { gt: 0 }, stock: { medicine: { uuid: { in: data.medicineUuids } } } })
   }
+  if (data.filter) or.push(await filteredBatchesWhere(pharmacyId, data.filter))
   if (or.length === 0) return []
   const rows = await prisma.stockDetail.findMany({
     where: { stock: { pharmacyId }, OR: or },
@@ -904,7 +929,6 @@ export const getMedicineStockCard = async (
           uuid: true,
           name: true,
           unit: true,
-          barcode: true,
           shape: { select: { name: true } },
           orderLetterKind: true,
               type: { select: { name: true, isControlled: true, requiredPrescription: true, orderLetterKind: true } },
@@ -982,7 +1006,6 @@ export const getMedicineStockCard = async (
       uuid: med.uuid,
       name: med.name,
       unit: med.unit,
-      barcode: med.barcode,
       shape: med.shape.name,
       type: med.type.name,
       isControlled: med.type.isControlled,

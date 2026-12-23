@@ -126,8 +126,8 @@ export type GetCrossPharmacyStockRequest = Request<
 // ── Response Types ────────────────────────────────────
 
 export interface StockDetailSearchResponse {
-  /** On a barcode scan: what the code was (a batch, a medicine, or one item of a batch). */
-  scanMatch?: 'BATCH' | 'MEDICINE' | 'ITEM'
+  /** On a barcode scan: what the code was (a batch, or one item of a batch). */
+  scanMatch?: 'BATCH' | 'ITEM'
   uuid: string
   barcode: string | null
   batchNumber: string
@@ -145,8 +145,6 @@ export interface StockDetailSearchResponse {
     uuid: string
     name: string
     unit: string
-    /** Present on the scan / search endpoint. */
-    barcode?: string | null
     shape: { name: string }
     orderLetterKind: OrderLetterKind | null
     type: { name: string; requiredPrescription: boolean; orderLetterKind: OrderLetterKind }
@@ -263,7 +261,6 @@ interface StockCardMedicine {
   uuid: string
   name: string
   unit: string
-  barcode: string | null
   shape: string
   type: string
   isControlled: boolean

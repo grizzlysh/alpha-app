@@ -5,7 +5,7 @@ export const stockDetailQuerySchema = z.object({
   search: z.string().trim().optional(),
   /** One medicine's sellable batches, earliest expiry first (FEFO), expired excluded. */
   medicineUuid: z.string().trim().uuid().optional(),
-  /** Exact scan: a batch barcode, or a medicine barcode (its sellable batches, FEFO). */
+  /** Exact scan: a batch barcode (or one item of a batch: code + "-" + item number). */
   barcode: z.string().trim().min(1).max(64).optional(),
 })
 
@@ -82,8 +82,17 @@ export const batchLabelsSchema = z
   .object({
     stockDetailUuids: z.array(z.string().uuid()).max(300).optional(),
     medicineUuids: z.array(z.string().uuid()).max(300).optional(),
+    /** Every in-stock batch matching the stock list's filter (the list's "print all"). */
+    filter: z
+      .object({
+        search: z.string().trim().optional(),
+        isLowStock: z.boolean().optional(),
+        isExpiringSoon: z.boolean().optional(),
+        isExpired: z.boolean().optional(),
+      })
+      .optional(),
   })
-  .refine((v) => (v.stockDetailUuids?.length ?? 0) + (v.medicineUuids?.length ?? 0) > 0, {
+  .refine((v) => (v.stockDetailUuids?.length ?? 0) + (v.medicineUuids?.length ?? 0) > 0 || v.filter !== undefined, {
     message: 'Choose at least one batch or medicine',
   })
 

@@ -2,16 +2,6 @@ import { z } from 'zod'
 import { OrderLetterKind, RecordStatus } from '@prisma/client'
 import { normalizeStrength } from '@utils/medicineName'
 
-/** A scanned or typed barcode: letters, digits and - . / only (what Code 128 / EAN carry). Empty clears it. */
-const barcodeField = z
-  .string()
-  .trim()
-  .max(64)
-  .regex(/^[0-9A-Za-z\-./]*$/, { message: 'Barcode may only contain letters, digits, - . /' })
-  .transform((v) => (v === '' ? null : v))
-  .nullable()
-  .optional()
-
 /** An ingredient: a plain name, or a name with its strength ("500 mg"). */
 const ingredientField = z.union([
   z
@@ -60,7 +50,6 @@ export const createMedicineSchema = z.object({
   medicineTypeUuid: z.string().uuid({ message: 'Invalid type UUID' }),
   medicineClassUuid: z.string().uuid({ message: 'Invalid medicine class UUID' }),
   unit: z.string().trim().min(1, { message: 'Unit is required' }),
-  barcode: barcodeField,
   ingredients: z.array(ingredientField).min(1, { message: 'At least one ingredient is required' }),
 }).superRefine((d, ctx) => {
   const custom = d.isCustomName ?? !d.baseName
@@ -74,7 +63,6 @@ export const updateMedicineSchema = z.object({
   medicineTypeUuid: z.string().uuid().optional(),
   medicineClassUuid: z.string().uuid().optional(),
   unit: z.string().trim().min(1).optional(),
-  barcode: barcodeField,
   ingredients: z.array(ingredientField).min(1).optional(),
   status: z.enum(RecordStatus).optional(),
 })

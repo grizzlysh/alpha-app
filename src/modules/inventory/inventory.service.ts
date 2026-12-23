@@ -204,7 +204,6 @@ export const locateMedicines = async (search: string, pharmacyId: number): Promi
                 deletedAt: null,
                 OR: [
                   { name: { contains: search, mode: 'insensitive' } },
-                  { barcode: search },
                   { ingredients: { some: { name: { contains: search, mode: 'insensitive' } } } },
                 ],
               },

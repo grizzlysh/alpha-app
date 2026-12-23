@@ -12,6 +12,7 @@
     "prisma:seed": "ts-node --transpile-only -P tsconfig.seed.json -r tsconfig-paths/register prisma/scripts/seed.ts",
     "prisma:seed:core": "ts-node --transpile-only -P tsconfig.seed.json -r tsconfig-paths/register prisma/scripts/seed-core.ts",
     "medicines:structure": "ts-node --transpile-only -P tsconfig.seed.json -r tsconfig-paths/register prisma/scripts/structure-medicine-names.ts",
+    "barcodes:fix": "ts-node --transpile-only -P tsconfig.seed.json -r tsconfig-paths/register prisma/scripts/fix-barcodes.ts",
     "lint": "eslint .",
     "test": "vitest run"
   },
