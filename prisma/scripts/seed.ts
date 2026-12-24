@@ -19,7 +19,7 @@ import {
   AllergySeverity,
 } from '@prisma/client'
 import { ensureBusinessParams, seedDefaultClassifications } from '../../src/utils/pharmacyDefaults'
-import { uniqueBatchBarcode } from '../../src/utils/generateBarcode'
+import { nextBatchBarcode } from '../../src/utils/generateBarcode'
 import bcrypt from 'bcryptjs'
 import { Decimal } from '@prisma/client/runtime/library'
 
@@ -968,7 +968,7 @@ async function main() {
           stockId: stock.id,
           distributorId: kimiaFarma.id,
           invoiceDetailId: detail.id,
-          barcode: await uniqueBatchBarcode(prisma),
+          barcode: await nextBatchBarcode(invoice.receiveDate ?? invoice.invoiceDate),
           batchNumber: detail.batchNumber,
           expiryDate: detail.expiryDate,
           quantityPieces: detail.quantityPieces,

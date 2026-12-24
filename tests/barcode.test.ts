@@ -1,21 +1,27 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { NEW_PASSWORD, PharmacyFixture, addStaff, as, createPharmacy, enter, futureDate } from './helpers'
-import { generateBarcode, isBatchBarcode } from '../src/utils/generateBarcode'
+import { arrivalKey, buildBatchBarcode, isBatchBarcode } from '../src/utils/generateBarcode'
 
 // One medicine with two batches, each with its own barcode.
 let f: PharmacyFixture
 let medicineUuid: string
 let cashier: { email: string; uuid: string }
+let pharmacistUuid: string
+let distributorUuid: string
 
 beforeAll(async () => {
   f = await createPharmacy()
   const pharmacist = await addStaff(f, 'PHARMACIST')
+  pharmacistUuid = pharmacist.uuid
   cashier = await addStaff(f, 'CASHIER')
   await addStaff(f, 'HEAD_PHARMACIST')
   await as(f.owner).post('/api/catalog/import', {
-    medicines: [{ name: 'Amlodipin Barcode', unit: 'Strip', shape: 'Tablet', type: 'Obat Bebas', class: 'Antihipertensi', ingredients: ['amlodipine'] }],
+    medicines: [
+      { name: 'Amlodipin Barcode', unit: 'Strip', shape: 'Tablet', type: 'Obat Bebas', class: 'Antihipertensi', ingredients: ['amlodipine'] },
+      { name: 'Kedatangan Barcode', unit: 'Strip', shape: 'Tablet', type: 'Obat Bebas', class: 'Antihipertensi', ingredients: ['amlodipine'] },
+    ],
   })
-  await as(f.owner).post('/api/distributors', { name: 'PT Barcode Farma', phone: '021888' })
+  distributorUuid = (await as(f.owner).post('/api/distributors', { name: 'PT Barcode Farma', phone: '021888' })).body.data.uuid
   const rows = [
     { medicine: 'Amlodipin Barcode', batchNumber: 'LATE-1', expiryDate: futureDate(2), quantityPieces: 10, purchasePrice: 400, sellingPrice: 600, distributor: 'PT Barcode Farma' },
     { medicine: 'Amlodipin Barcode', batchNumber: 'EARLY-1', expiryDate: futureDate(1), quantityPieces: 8, purchasePrice: 400, sellingPrice: 600, distributor: 'PT Barcode Farma' },
@@ -26,12 +32,16 @@ beforeAll(async () => {
 })
 
 describe('batch barcodes', () => {
-  it('every batch gets its own in-store EAN-13; medicines have none', async () => {
+  it('every batch gets "2" + arrival date + day sequence; medicines have none', async () => {
     const batches = (await as(f.owner).get(`/api/stock/details?medicineUuid=${medicineUuid}`)).body.data
-    const codes = batches.map((d: { barcode: string }) => d.barcode)
+    const codes: string[] = batches.map((d: { barcode: string }) => d.barcode)
     expect(codes).toHaveLength(2)
-    for (const code of codes) expect(isBatchBarcode(code)).toBe(true)
-    expect(new Set(codes).size).toBe(2)
+    // Opening stock arrives today.
+    const today = await arrivalKey(new Date())
+    for (const code of codes) expect(isBatchBarcode(code, today)).toBe(true)
+    // Same arrival day: consecutive numbers.
+    const seqs = codes.map((c) => Number(c.slice(7, 12))).sort((a, b) => a - b)
+    expect(seqs[1] - seqs[0]).toBe(1)
 
     // A barcode sent for a medicine is ignored: medicines no longer carry one.
     const saved = await as(f.owner).put(`/api/medicines/${medicineUuid}`, { barcode: '8992772110136' })
@@ -39,9 +49,32 @@ describe('batch barcodes', () => {
     expect(saved.body.data.barcode).toBeUndefined()
   })
 
-  it('a generated code is in the batch format and its check digit is checked', () => {
-    for (let i = 0; i < 50; i++) expect(isBatchBarcode(generateBarcode())).toBe(true)
-    expect(isBatchBarcode('2000000000001')).toBe(false) // wrong check digit
+  it('an invoice\'s batches carry its arrival date, numbered in order', async () => {
+    const arrivalMedicine = (await as(f.owner).get('/api/medicines?search=Kedatangan Barcode')).body.data[0].uuid
+    const detail = (batchNumber: string): Record<string, unknown> => ({
+      medicineUuid: arrivalMedicine, batchNumber, expiryDate: futureDate(2), quantityBox: 1, quantityPerBox: 10, quantityPieces: 10, price: 4000,
+    })
+    const res = await as(f.owner).post('/api/invoices', {
+      distributorUuid, signedByUuid: pharmacistUuid, invoiceNumber: `BC-INV-${Date.now()}`,
+      invoiceDate: '2026-03-14', dueDate: '2026-04-14', receiveDate: '2026-03-15',
+      details: [detail('ARR-1'), detail('ARR-2')],
+    })
+    expect(res.status).toBe(201)
+    const all = (await as(f.owner).get(`/api/stock/details?medicineUuid=${arrivalMedicine}`)).body.data
+    const codes = ['arr-1', 'arr-2'].map((b) => all.find((d: { batchNumber: string }) => d.batchNumber === b).barcode as string)
+    for (const code of codes) expect(isBatchBarcode(code, '260315')).toBe(true)
+    expect(Number(codes[1].slice(7, 12)) - Number(codes[0].slice(7, 12))).toBe(1)
+  })
+
+  it('the format is checked: check digit, real date, and the arrival day', () => {
+    const code = buildBatchBarcode('261224', 1)
+    expect(code).toMatch(/^226122400001\d$/)
+    expect(isBatchBarcode(code)).toBe(true)
+    expect(isBatchBarcode(code, '261224')).toBe(true)
+    expect(isBatchBarcode(code, '261225')).toBe(false) // another arrival day
+    expect(isBatchBarcode(code.slice(0, 12) + ((Number(code[12]) + 1) % 10))).toBe(false) // wrong check digit
+    expect(isBatchBarcode(buildBatchBarcode('261340', 1))).toBe(false) // no such date
+    expect(isBatchBarcode(buildBatchBarcode('261224', 0))).toBe(false) // sequences start at 1
     expect(isBatchBarcode('1766480123456789')).toBe(false) // old 16-digit code
     expect(isBatchBarcode('BC-LATE-1')).toBe(false) // seed code
   })
