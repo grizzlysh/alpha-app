@@ -12,10 +12,24 @@ const paginationSchema = z.object({
   limit: z.coerce.number().int().positive().max(100).optional().default(25),
 })
 
+/**
+ * Column sorting for a report list: the keys are the report table's column
+ * keys (the service maps each to its database order).
+ */
+const sortSchema = <T extends readonly [string, ...string[]]>(keys: T) =>
+  z.object({ sortBy: z.enum(keys).optional(), sortOrder: z.enum(['asc', 'desc']).optional() })
+
+export const SALES_SORT_KEYS = ['saleNo', 'date', 'patient', 'type', 'status', 'total', 'discPct', 'discAmt', 'ppn', 'grand', 'paid', 'payStatus'] as const
+export const PURCHASE_SORT_KEYS = ['number', 'date', 'distributor', 'po', 'total', 'paid', 'status'] as const
+export const INVENTORY_SORT_KEYS = ['name', 'unit', 'pieces', 'reorder', 'basePrice'] as const
+export const MOVEMENT_SORT_KEYS = ['date', 'medicine', 'batch', 'type', 'reason', 'qty', 'before', 'after'] as const
+export const DISPOSAL_SORT_KEYS = ['number', 'date', 'medicine', 'batch', 'qty', 'reason', 'status'] as const
+export const RETURN_SORT_KEYS = ['number', 'date', 'distributor', 'medicine', 'batch', 'qty', 'reason', 'status'] as const
+
 // ── Sales ────────────────────────────────────────────────────
 
 export const salesSummarySchema = dateRangeSchema
-export const salesListSchema = dateRangeSchema.merge(paginationSchema)
+export const salesListSchema = dateRangeSchema.merge(paginationSchema).merge(sortSchema(SALES_SORT_KEYS))
 export const salesExportSchema = dateRangeSchema
 
 // ── Purchases ────────────────────────────────────────────────
@@ -25,7 +39,7 @@ const purchaseFiltersSchema = dateRangeSchema.extend({
 })
 
 export const purchaseSummarySchema = purchaseFiltersSchema
-export const purchaseListSchema = purchaseFiltersSchema.merge(paginationSchema)
+export const purchaseListSchema = purchaseFiltersSchema.merge(paginationSchema).merge(sortSchema(PURCHASE_SORT_KEYS))
 export const purchaseExportSchema = purchaseFiltersSchema
 
 // ── Inventory ────────────────────────────────────────────────
@@ -36,7 +50,7 @@ const inventoryFiltersSchema = z.object({
 })
 
 export const inventorySummarySchema = inventoryFiltersSchema.omit({ isLowStock: true })
-export const inventoryListSchema = inventoryFiltersSchema.merge(paginationSchema)
+export const inventoryListSchema = inventoryFiltersSchema.merge(paginationSchema).merge(sortSchema(INVENTORY_SORT_KEYS))
 export const inventoryExportSchema = inventoryFiltersSchema
 
 // ── Stock Movements ──────────────────────────────────────────
@@ -48,13 +62,13 @@ const movementFiltersSchema = dateRangeSchema.extend({
 })
 
 export const stockMovementSummarySchema = movementFiltersSchema
-export const stockMovementListSchema = movementFiltersSchema.merge(paginationSchema)
+export const stockMovementListSchema = movementFiltersSchema.merge(paginationSchema).merge(sortSchema(MOVEMENT_SORT_KEYS))
 export const stockMovementExportSchema = movementFiltersSchema
 
 // ── Disposals ────────────────────────────────────────────────
 
 export const disposalSummarySchema = dateRangeSchema
-export const disposalListSchema = dateRangeSchema.merge(paginationSchema)
+export const disposalListSchema = dateRangeSchema.merge(paginationSchema).merge(sortSchema(DISPOSAL_SORT_KEYS))
 export const disposalExportSchema = dateRangeSchema
 
 // ── Returns ──────────────────────────────────────────────────
@@ -64,7 +78,7 @@ const returnFiltersSchema = dateRangeSchema.extend({
 })
 
 export const returnSummarySchema = returnFiltersSchema
-export const returnListSchema = returnFiltersSchema.merge(paginationSchema)
+export const returnListSchema = returnFiltersSchema.merge(paginationSchema).merge(sortSchema(RETURN_SORT_KEYS))
 export const returnExportSchema = returnFiltersSchema
 
 // ── Inferred Types ───────────────────────────────────────────

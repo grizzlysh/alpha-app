@@ -327,7 +327,7 @@ export const getPurchaseHistory = async (
     prisma.sale.count({ where: saleWhere }),
     prisma.sale.findMany({
       where: saleWhere,
-      orderBy: { soldAt: 'desc' },
+      orderBy: [{ soldAt: 'desc' }, { id: 'desc' }],
       skip: (query.page - 1) * query.limit,
       take: query.limit,
       select: {

@@ -265,7 +265,8 @@ export const getShelves = async (
   }
 
   const [data, total] = await prisma.$transaction([
-    prisma.storageShelf.findMany({ where, select: shelfSelect, orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }], skip, take: limit }),
+    // Shelves on the same level follow their names (natural order).
+    prisma.storageShelf.findMany({ where, select: shelfSelect, orderBy: [{ [sortBy]: sortOrder }, { name: 'asc' }, { id: 'asc' }], skip, take: limit }),
     prisma.storageShelf.count({ where }),
   ])
 

@@ -28,6 +28,8 @@ const stockDisposalSelect = {
     select: { uuid: true, name: true },
   },
   details: {
+    // Lines in the order they were entered (screens and prints).
+    orderBy: { id: 'asc' as const },
     select: {
       uuid: true,
       quantityPieces: true,

@@ -43,6 +43,8 @@ const saleSelect = {
     select: { uuid: true, name: true, customerType: true, isWalkIn: true },
   },
   details: {
+    // Lines in the order they were entered (screens and prints).
+    orderBy: { id: 'asc' as const },
     select: {
       uuid: true,
       quantityPieces: true,

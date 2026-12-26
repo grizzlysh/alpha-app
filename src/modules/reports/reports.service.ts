@@ -25,6 +25,12 @@ import {
   ReturnListInput,
   ReturnExportInput,
   ControlledReportInput,
+  type SALES_SORT_KEYS,
+  type PURCHASE_SORT_KEYS,
+  type INVENTORY_SORT_KEYS,
+  type MOVEMENT_SORT_KEYS,
+  type DISPOSAL_SORT_KEYS,
+  type RETURN_SORT_KEYS,
 } from './reports.validation'
 import {
   SalesSummary,
@@ -46,6 +52,90 @@ import {
   ControlledReport,
   ControlledReportRow,
 } from './reports.interface'
+
+type SortDir = 'asc' | 'desc'
+
+/**
+ * A report list's order: the chosen column (mapped to its database order) or
+ * the report's default, then `tie` so rows with equal values page stably.
+ */
+function listOrder<K extends string, O>(
+  map: Record<K, (dir: SortDir) => O>,
+  sortBy: K | undefined,
+  sortOrder: SortDir | undefined,
+  fallback: O,
+  tie: O
+): O[] {
+  return [sortBy ? map[sortBy](sortOrder ?? 'asc') : fallback, tie]
+}
+
+const SALES_ORDER: Record<(typeof SALES_SORT_KEYS)[number], (d: SortDir) => Prisma.SaleOrderByWithRelationInput> = {
+  saleNo: (d) => ({ saleNumber: d }),
+  date: (d) => ({ soldAt: d }),
+  patient: (d) => ({ customer: { name: d } }),
+  type: (d) => ({ saleType: d }),
+  status: (d) => ({ status: d }),
+  total: (d) => ({ totalAmount: d }),
+  discPct: (d) => ({ discountPercentage: d }),
+  discAmt: (d) => ({ discountAmount: d }),
+  ppn: (d) => ({ ppnAmount: d }),
+  grand: (d) => ({ grandTotal: d }),
+  paid: (d) => ({ paidAmount: d }),
+  payStatus: (d) => ({ payment: { paymentStatus: d } }),
+}
+
+const PURCHASE_ORDER: Record<(typeof PURCHASE_SORT_KEYS)[number], (d: SortDir) => Prisma.InvoiceOrderByWithRelationInput> = {
+  number: (d) => ({ invoiceNumber: d }),
+  date: (d) => ({ invoiceDate: d }),
+  distributor: (d) => ({ distributor: { name: d } }),
+  po: (d) => ({ purchaseOrder: { orderNumber: d } }),
+  total: (d) => ({ grandTotal: d }),
+  paid: (d) => ({ paidAmount: d }),
+  status: (d) => ({ paymentStatus: d }),
+}
+
+const INVENTORY_ORDER: Record<(typeof INVENTORY_SORT_KEYS)[number], (d: SortDir) => Prisma.StockOrderByWithRelationInput> = {
+  name: (d) => ({ medicine: { name: d } }),
+  unit: (d) => ({ medicine: { unit: d } }),
+  pieces: (d) => ({ totalPieces: d }),
+  reorder: (d) => ({ reorderLevel: d }),
+  basePrice: (d) => ({ basePrice: d }),
+}
+
+const MOVEMENT_ORDER: Record<(typeof MOVEMENT_SORT_KEYS)[number], (d: SortDir) => Prisma.StockMovementOrderByWithRelationInput> = {
+  date: (d) => ({ createdAt: d }),
+  medicine: (d) => ({ medicine: { name: d } }),
+  batch: (d) => ({ stockDetail: { batchNumber: d } }),
+  type: (d) => ({ type: d }),
+  reason: (d) => ({ reason: d }),
+  qty: (d) => ({ quantity: d }),
+  before: (d) => ({ quantityBefore: d }),
+  after: (d) => ({ quantityAfter: d }),
+}
+
+const DISPOSAL_ORDER: Record<(typeof DISPOSAL_SORT_KEYS)[number], (d: SortDir) => Prisma.StockDisposalDetailOrderByWithRelationInput> = {
+  number: (d) => ({ stockDisposal: { disposalNumber: d } }),
+  date: (d) => ({ stockDisposal: { disposedAt: d } }),
+  medicine: (d) => ({ medicine: { name: d } }),
+  batch: (d) => ({ stockDetail: { batchNumber: d } }),
+  qty: (d) => ({ quantityPieces: d }),
+  reason: (d) => ({ reason: d }),
+  status: (d) => ({ stockDisposal: { status: d } }),
+}
+
+const RETURN_ORDER: Record<(typeof RETURN_SORT_KEYS)[number], (d: SortDir) => Prisma.StockReturnDetailOrderByWithRelationInput> = {
+  number: (d) => ({ stockReturn: { returnNumber: d } }),
+  date: (d) => ({ stockReturn: { returnedAt: d } }),
+  distributor: (d) => ({ stockReturn: { distributor: { name: d } } }),
+  medicine: (d) => ({ medicine: { name: d } }),
+  batch: (d) => ({ stockDetail: { batchNumber: d } }),
+  qty: (d) => ({ quantityPieces: d }),
+  reason: (d) => ({ reason: d }),
+  status: (d) => ({ stockReturn: { status: d } }),
+}
+
+/** Names in natural order ("PT 2" before "PT 10"), case side by side, as the database sorts them. */
+const byName = (a: string, b: string): number => a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' })
 
 const CACHE_TTL = 300
 
@@ -162,11 +252,14 @@ const fetchSalesSummary = async (
       totalRevenue,
       totalSales,
       averageOrderValue: totalSales > 0 ? totalRevenue / totalSales : 0,
-      paymentBreakdown: paymentGroups.map((g) => ({
-        method: g.paymentMethod,
-        count: g._count._all,
-        amount: toNum(g._sum.amount),
-      })),
+      // Largest amount first.
+      paymentBreakdown: paymentGroups
+        .map((g) => ({
+          method: g.paymentMethod,
+          count: g._count._all,
+          amount: toNum(g._sum.amount),
+        }))
+        .sort((a, b) => b.amount - a.amount || a.method.localeCompare(b.method)),
     },
     topMedicines: topMedicineGroups.map((g) => ({
       medicineUuid: medicineMap.get(g.medicineId)?.uuid ?? '',
@@ -186,7 +279,7 @@ export const getSalesList = async (
   pharmacyId: number,
   query: SalesListInput
 ): Promise<{ data: SalesExportRow[]; meta: PaginationMeta }> => {
-  const { page, limit, ...filters } = query
+  const { page, limit, sortBy, sortOrder, ...filters } = query
   const { from, to } = resolveDateRange(filters.period, filters.dateFrom, filters.dateTo)
   const dateFilter = buildDateFilter(from, to)
   const where = { pharmacyId, deletedAt: null, status: 'COMPLETED' as const, ...(Object.keys(dateFilter).length && { soldAt: dateFilter }) }
@@ -211,7 +304,7 @@ export const getSalesList = async (
         customer: { select: { name: true } },
         payment: { select: { paymentStatus: true } },
       },
-      orderBy: { soldAt: 'desc' },
+      orderBy: listOrder(SALES_ORDER, sortBy, sortOrder, { soldAt: 'desc' }, { id: 'desc' }),
     }),
     prisma.sale.count({ where }),
   ])
@@ -370,18 +463,21 @@ export const getPurchaseSummary = async (
       paidAmount,
       unpaidAmount: totalAmount - paidAmount,
     },
-    byDistributor: byDistributorGroups.map((g) => {
-      const total = toNum(g._sum.grandTotal)
-      const paid = toNum(g._sum.paidAmount)
-      return {
-        distributorUuid: distMap.get(g.distributorId)?.uuid ?? '',
-        distributorName: distMap.get(g.distributorId)?.name ?? '',
-        invoiceCount: g._count._all,
-        totalAmount: total,
-        paidAmount: paid,
-        unpaidAmount: total - paid,
-      }
-    }),
+    // Largest purchase total first, then by name.
+    byDistributor: byDistributorGroups
+      .map((g) => {
+        const total = toNum(g._sum.grandTotal)
+        const paid = toNum(g._sum.paidAmount)
+        return {
+          distributorUuid: distMap.get(g.distributorId)?.uuid ?? '',
+          distributorName: distMap.get(g.distributorId)?.name ?? '',
+          invoiceCount: g._count._all,
+          totalAmount: total,
+          paidAmount: paid,
+          unpaidAmount: total - paid,
+        }
+      })
+      .sort((a, b) => b.totalAmount - a.totalAmount || byName(a.distributorName, b.distributorName)),
   }
 }
 
@@ -389,7 +485,7 @@ export const getPurchaseList = async (
   pharmacyId: number,
   query: PurchaseListInput
 ): Promise<{ data: PurchaseInvoiceRow[]; meta: PaginationMeta }> => {
-  const { page, limit, ...filters } = query
+  const { page, limit, sortBy, sortOrder, ...filters } = query
   const { from, to } = resolveDateRange(filters.period, filters.dateFrom, filters.dateTo)
   const distributorId = await resolveDistributorId(pharmacyId, filters.distributorUuid)
   const dateFilter = buildDateFilter(from, to)
@@ -397,7 +493,7 @@ export const getPurchaseList = async (
   const skip = (page - 1) * limit
 
   const [invoices, total] = await Promise.all([
-    prisma.invoice.findMany({ where, skip, take: limit, select: invoiceSelect, orderBy: { invoiceDate: 'desc' } }),
+    prisma.invoice.findMany({ where, skip, take: limit, select: invoiceSelect, orderBy: listOrder(PURCHASE_ORDER, sortBy, sortOrder, { invoiceDate: 'desc' }, { id: 'desc' }) }),
     prisma.invoice.count({ where }),
   ])
 
@@ -487,7 +583,7 @@ export const getInventoryList = async (
   pharmacyId: number,
   query: InventoryListInput
 ): Promise<{ data: InventoryStockLevel[]; meta: PaginationMeta }> => {
-  const { page, limit, expiryDays: _expiryDays, isLowStock } = query
+  const { page, limit, expiryDays: _expiryDays, isLowStock, sortBy, sortOrder } = query
   const skip = (page - 1) * limit
 
   let where: Prisma.StockWhereInput = { pharmacyId }
@@ -512,7 +608,7 @@ export const getInventoryList = async (
         isManualPrice: true,
         medicine: { select: { uuid: true, name: true, unit: true } },
       },
-      orderBy: { medicine: { name: 'asc' } },
+      orderBy: listOrder(INVENTORY_ORDER, sortBy, sortOrder, { medicine: { name: 'asc' } }, { id: 'asc' }),
     }),
     prisma.stock.count({ where }),
   ])
@@ -730,7 +826,7 @@ export const getStockMovementList = async (
   pharmacyId: number,
   query: StockMovementListInput
 ): Promise<{ data: StockMovementRow[]; meta: PaginationMeta }> => {
-  const { page, limit, ...filters } = query
+  const { page, limit, sortBy, sortOrder, ...filters } = query
   const { from, to } = resolveDateRange(filters.period, filters.dateFrom, filters.dateTo)
   const medicineId = await resolveMedicineId(pharmacyId, filters.medicineUuid)
   const dateFilter = buildDateFilter(from, to)
@@ -738,7 +834,7 @@ export const getStockMovementList = async (
   const skip = (page - 1) * limit
 
   const [movements, total] = await Promise.all([
-    prisma.stockMovement.findMany({ where, skip, take: limit, select: movementSelect, orderBy: { createdAt: 'desc' } }),
+    prisma.stockMovement.findMany({ where, skip, take: limit, select: movementSelect, orderBy: listOrder(MOVEMENT_ORDER, sortBy, sortOrder, { createdAt: 'desc' }, { id: 'desc' }) }),
     prisma.stockMovement.count({ where }),
   ])
 
@@ -833,11 +929,14 @@ export const getDisposalSummary = async (
       totalItems: totals._count._all,
       totalQuantityPieces: totals._sum.quantityPieces ?? 0,
     },
-    byReason: byReason.map((g) => ({
-      reason: g.reason,
-      count: g._count._all,
-      totalQuantityPieces: g._sum.quantityPieces ?? 0,
-    })),
+    // Most pieces first.
+    byReason: byReason
+      .map((g) => ({
+        reason: g.reason,
+        count: g._count._all,
+        totalQuantityPieces: g._sum.quantityPieces ?? 0,
+      }))
+      .sort((a, b) => b.totalQuantityPieces - a.totalQuantityPieces || a.reason.localeCompare(b.reason)),
   }
 }
 
@@ -845,7 +944,7 @@ export const getDisposalList = async (
   pharmacyId: number,
   query: DisposalListInput
 ): Promise<{ data: DisposalDetailRow[]; meta: PaginationMeta }> => {
-  const { page, limit, ...filters } = query
+  const { page, limit, sortBy, sortOrder, ...filters } = query
   const { from, to } = resolveDateRange(filters.period, filters.dateFrom, filters.dateTo)
   const dateFilter = buildDateFilter(from, to)
   const where = buildDisposalDetailWhere(pharmacyId, dateFilter)
@@ -857,7 +956,7 @@ export const getDisposalList = async (
       skip,
       take: limit,
       select: disposalDetailSelect,
-      orderBy: { stockDisposal: { disposedAt: 'desc' } },
+      orderBy: listOrder(DISPOSAL_ORDER, sortBy, sortOrder, { stockDisposal: { disposedAt: 'desc' } }, { id: 'asc' }),
     }),
     prisma.stockDisposalDetail.count({ where }),
   ])
@@ -973,12 +1072,15 @@ export const getReturnSummary = async (
       totalItems: details.length,
       totalQuantityPieces: details.reduce((s, d) => s + d.quantityPieces, 0),
     },
-    byDistributor: Array.from(distMap.entries()).map(([distributorUuid, v]) => ({
-      distributorUuid,
-      distributorName: v.name,
-      returnCount: v.returnIds.size,
-      totalQuantityPieces: v.totalQuantityPieces,
-    })),
+    // Most pieces returned first, then by name.
+    byDistributor: Array.from(distMap.entries())
+      .map(([distributorUuid, v]) => ({
+        distributorUuid,
+        distributorName: v.name,
+        returnCount: v.returnIds.size,
+        totalQuantityPieces: v.totalQuantityPieces,
+      }))
+      .sort((a, b) => b.totalQuantityPieces - a.totalQuantityPieces || byName(a.distributorName, b.distributorName)),
   }
 }
 
@@ -986,7 +1088,7 @@ export const getReturnList = async (
   pharmacyId: number,
   query: ReturnListInput
 ): Promise<{ data: ReturnDetailRow[]; meta: PaginationMeta }> => {
-  const { page, limit, ...filters } = query
+  const { page, limit, sortBy, sortOrder, ...filters } = query
   const { from, to } = resolveDateRange(filters.period, filters.dateFrom, filters.dateTo)
   const distributorId = await resolveDistributorId(pharmacyId, filters.distributorUuid)
   const dateFilter = buildDateFilter(from, to)
@@ -999,7 +1101,7 @@ export const getReturnList = async (
       skip,
       take: limit,
       select: returnDetailSelect,
-      orderBy: { stockReturn: { returnedAt: 'desc' } },
+      orderBy: listOrder(RETURN_ORDER, sortBy, sortOrder, { stockReturn: { returnedAt: 'desc' } }, { id: 'asc' }),
     }),
     prisma.stockReturnDetail.count({ where }),
   ])

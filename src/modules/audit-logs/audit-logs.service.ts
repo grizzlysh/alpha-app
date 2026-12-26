@@ -43,7 +43,7 @@ export const getAuditLogs = async (
   }
 
   const [rows, total] = await prisma.$transaction([
-    prisma.auditLog.findMany({ where, select, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit }),
+    prisma.auditLog.findMany({ where, select, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
     prisma.auditLog.count({ where }),
   ])
 

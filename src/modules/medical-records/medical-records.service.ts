@@ -269,7 +269,7 @@ export const getVisits = async (
   const where = { medicalRecordId: existing.id, deletedAt: null, status: { not: VisitStatus.CANCELLED } }
 
   const [visits, total] = await prisma.$transaction([
-    prisma.medicalVisit.findMany({ where, select: visitSelect, orderBy: { visitDate: 'desc' }, skip, take: limit }),
+    prisma.medicalVisit.findMany({ where, select: visitSelect, orderBy: [{ visitDate: 'desc' }, { id: 'desc' }], skip, take: limit }),
     prisma.medicalVisit.count({ where }),
   ])
 

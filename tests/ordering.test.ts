@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { PharmacyFixture, addStaff, as, createPharmacy, futureDate } from './helpers'
+import { NEW_PASSWORD, PharmacyFixture, addStaff, as, createPharmacy, futureDate, login, selectPharmacy } from './helpers'
 
 // Lists come back in natural order ("Etalase 2" before "Etalase 10", case side
 // by side), sorted and filtered by the server across pages, not page by page.
@@ -66,5 +66,26 @@ describe('stock list', () => {
     expect(low.meta.total).toBe(2)
     expect(low.data).toHaveLength(1)
     expect(low.data[0].totalPieces).toBeLessThanOrEqual(20)
+  })
+})
+
+describe('a removed placement', () => {
+  it('no longer lists or opens the pharmacy', async () => {
+    const cashier = await addStaff(f, 'CASHIER')
+    const listed = async (): Promise<string[]> => {
+      const token = await login(cashier.email, NEW_PASSWORD)
+      const me = await as(token).get('/api/auth/me')
+      return me.body.data.user.accessiblePharmacies.map((p: { uuid: string }) => p.uuid)
+    }
+    expect(await listed()).toContain(f.pharmacyUuid)
+
+    // Placements come grouped by pharmacy, each with its tenures (latest first).
+    const groups = (await as(f.adminToken).get(`/api/users/${cashier.uuid}/placements`)).body.data
+    const placement = groups.find((g: { pharmacy: { uuid: string } }) => g.pharmacy.uuid === f.pharmacyUuid).tenures[0]
+    expect((await as(f.adminToken).delete(`/api/users/${cashier.uuid}/placements/${placement.uuid}`)).status).toBe(204)
+
+    expect(await listed()).not.toContain(f.pharmacyUuid)
+    const token = await login(cashier.email, NEW_PASSWORD)
+    expect((await selectPharmacy(token, f.pharmacyUuid)).status).toBe(403)
   })
 })

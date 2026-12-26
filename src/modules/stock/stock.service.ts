@@ -272,6 +272,7 @@ export const getStockCatalog = async (
       orderBy: [
         { stock: { medicine: { name: 'asc' } } },
         { expiryDate: 'asc' },
+        { id: 'asc' },
       ],
       skip,
       take: limit,
@@ -413,6 +414,7 @@ export const getStockAlerts = async (
   const allStocks = await prisma.stock.findMany({
     where: { pharmacyId },
     select: stockSelect,
+    orderBy: [{ medicine: { name: 'asc' } }, { id: 'asc' }],
   })
 
   const lowStock = allStocks
@@ -523,7 +525,7 @@ export const getStockMovements = async (
           select: { uuid: true, stockDisposal: { select: { uuid: true, disposalNumber: true } } },
         },
       },
-      orderBy: { createdAt: sortOrder },
+      orderBy: [{ createdAt: sortOrder }, { id: sortOrder }],
       skip,
       take: limit,
     }),
@@ -734,7 +736,7 @@ export const getCrossPharmacyStock = async (
   } else {
     // get assigned pharmacies from Placement
     const placements = await prisma.placement.findMany({
-      where: { userId, status: 'ACTIVE' },
+      where: { userId, status: 'ACTIVE', deletedAt: null, leftAt: null },
       select: { pharmacyId: true },
     })
     pharmacyIds = placements.map((up) => up.pharmacyId)
@@ -752,6 +754,7 @@ export const getCrossPharmacyStock = async (
         select: { uuid: true, name: true, code: true },
       },
     },
+    orderBy: [{ pharmacy: { name: 'asc' } }, { id: 'asc' }],
   })
 
   return stocks.map((stock) => ({

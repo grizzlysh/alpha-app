@@ -341,7 +341,7 @@ export const getShifts = async (
     prisma.cashierShift.findMany({
       where,
       select: shiftSelect,
-      orderBy: { openedAt: 'desc' },
+      orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
     }),

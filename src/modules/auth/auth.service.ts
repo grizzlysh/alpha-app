@@ -124,12 +124,15 @@ const getPharmaciesForUser = async (
     const pharmacies = await prisma.pharmacy.findMany({
       where: { status: 'ACTIVE' },
       select: { uuid: true, name: true, address: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
     })
     return pharmacies.map((p) => ({ ...p, role: null }))
   }
 
+  // A removed placement (deletedAt) or one the person has left no longer opens the pharmacy.
   const placements = await prisma.placement.findMany({
-    where: { userId, status: 'ACTIVE' },
+    where: { userId, status: 'ACTIVE', deletedAt: null, leftAt: null },
+    orderBy: [{ pharmacy: { name: 'asc' } }, { id: 'asc' }],
     include: {
       pharmacy: { select: { uuid: true, name: true, address: true } },
       role: { select: { name: true, type: true } },
@@ -286,7 +289,7 @@ export const selectPharmacy = async (
     hasAccess = true
   } else {
     const placement = await prisma.placement.findFirst({
-      where: { userId, pharmacyId: pharmacy.id, status: 'ACTIVE' },
+      where: { userId, pharmacyId: pharmacy.id, status: 'ACTIVE', deletedAt: null, leftAt: null },
       include: { role: { select: { uuid: true, name: true, type: true } } },
     })
     hasAccess = !!placement
@@ -429,7 +432,7 @@ export const refreshAccessToken = async (
       pharmacy &&
       (user.platformRole === PlatformRole.PLATFORM_ADMIN ||
         (await prisma.placement.count({
-          where: { userId: user.id, pharmacyId: pharmacy.id, status: 'ACTIVE', deletedAt: null },
+          where: { userId: user.id, pharmacyId: pharmacy.id, status: 'ACTIVE', deletedAt: null, leftAt: null },
         })) > 0)
     if (pharmacy && stillPlaced) {
       pharmacyId = pharmacy.id
