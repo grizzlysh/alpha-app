@@ -123,7 +123,7 @@ export const getPurchaseOrders = async (
     prisma.purchaseOrder.findMany({
       where,
       select: purchaseOrderSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),

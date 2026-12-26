@@ -21,6 +21,9 @@ export const listUserSchema = z.object({
   status: z.enum(RecordStatus).optional(),
   platformRole: z.enum(['PLATFORM_ADMIN', 'PLATFORM_VIEWER', 'PLATFORM_SUPPORT']).optional(),
   pharmacyUuid: z.string().uuid('Invalid pharmacy UUID').optional(),
+  /** Newest first unless a column is chosen. */
+  sortBy: z.enum(['name', 'createdAt']).optional(),
+  sortOrder: z.enum(['asc', 'desc']).optional(),
 });
 
 // Emails are compared as typed at sign-in, so store them trimmed and lowercase.

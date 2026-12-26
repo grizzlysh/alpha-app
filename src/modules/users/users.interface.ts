@@ -24,6 +24,8 @@ export interface ListUserQuery {
   status?: RecordStatus;
   platformRole?: PlatformRole;
   pharmacyUuid?: string;
+  sortBy?: 'name' | 'createdAt';
+  sortOrder?: 'asc' | 'desc';
 }
 
 export interface ListPlacementQuery {

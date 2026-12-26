@@ -46,7 +46,7 @@ export const getSystemParameters = async (
     prisma.systemParameter.findMany({
       where,
       select: systemParameterSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),

@@ -122,7 +122,7 @@ export const getStockDisposals = async (
     prisma.stockDisposal.findMany({
       where,
       select: stockDisposalSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),

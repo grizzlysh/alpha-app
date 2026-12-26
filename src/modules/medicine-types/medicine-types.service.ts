@@ -81,7 +81,7 @@ export const getMedicineTypes = async (
     prisma.medicineType.findMany({
       where,
       select: medicineTypeSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip: (page - 1) * limit,
       take: limit,
     }),

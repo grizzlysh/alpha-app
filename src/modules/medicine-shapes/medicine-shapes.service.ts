@@ -75,7 +75,7 @@ export const getMedicineShapes = async (
     prisma.medicineShape.findMany({
       where,
       select: medicineShapeSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip: (page - 1) * limit,
       take: limit,
     }),

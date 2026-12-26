@@ -114,7 +114,7 @@ export const getCustomers = async (
   }
 
   const [customers, total] = await prisma.$transaction([
-    prisma.customer.findMany({ where, select: customerDetailSelect, orderBy: { [sortBy]: sortOrder }, skip, take: limit }),
+    prisma.customer.findMany({ where, select: customerDetailSelect, orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }], skip, take: limit }),
     prisma.customer.count({ where }),
   ])
 

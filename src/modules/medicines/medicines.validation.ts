@@ -73,7 +73,7 @@ export const medicineQuerySchema = z.object({
   medicineTypeUuid: z.string().uuid().optional(),
   medicineClassUuid: z.string().uuid().optional(),
   status: z.enum(RecordStatus).optional(),
-  sortBy: z.enum(['name', 'createdAt']).optional().default('name'),
+  sortBy: z.enum(['name', 'unit', 'status', 'createdAt']).optional().default('name'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),

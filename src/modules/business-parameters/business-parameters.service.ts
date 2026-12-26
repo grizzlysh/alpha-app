@@ -52,7 +52,7 @@ export const getBusinessParameters = async (
     prisma.businessParameter.findMany({
       where,
       select: businessParameterSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip: (page - 1) * limit,
       take: limit,
     }),

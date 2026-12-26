@@ -333,7 +333,7 @@ export const getStocks = async (
 
   // "Expiring soon" is still sellable (not yet past its date); "expired" has
   // a batch past its date still on the shelf.
-  const where: any = {
+  const where: Prisma.StockWhereInput = {
     pharmacyId,
     ...(search && {
       medicine: {
@@ -358,31 +358,21 @@ export const getStocks = async (
     }),
   }
 
-  const stocks = await prisma.stock.findMany({
-    where,
-    select: stockSelect,
-    skip,
-    take: limit,
-  })
+  // Low stock compares two columns of the same row, so it filters in the query
+  // and paging and the total stay right.
+  if (isLowStock === 'true') where.totalPieces = { lte: prisma.stock.fields.reorderLevel }
 
-  // filter low stock in memory (computed field)
-  let filteredStocks = stocks
-  if (isLowStock === 'true') {
-    filteredStocks = stocks.filter(
-      (s) => s.totalPieces <= s.reorderLevel
-    )
-  }
+  const byColumn: Prisma.StockOrderByWithRelationInput =
+    sortBy === 'name' ? { medicine: { name: sortOrder } }
+      : sortBy === 'type' ? { medicine: { type: { name: sortOrder } } }
+        : { [sortBy]: sortOrder }
+  // Ties (same type, same quantity) fall back to the medicine name, then the row.
+  const orderBy: Prisma.StockOrderByWithRelationInput[] = [byColumn, { medicine: { name: 'asc' } }, { id: 'asc' }]
 
-  // sort by name needs medicine join sort
-  const sorted = sortBy === 'name'
-    ? filteredStocks.sort((a, b) =>
-        sortOrder === 'asc'
-          ? a.medicine.name.localeCompare(b.medicine.name)
-          : b.medicine.name.localeCompare(a.medicine.name)
-      )
-    : filteredStocks
-
-  const total = await prisma.stock.count({ where })
+  const [stocks, total] = await Promise.all([
+    prisma.stock.findMany({ where, select: stockSelect, orderBy, skip, take: limit }),
+    prisma.stock.count({ where }),
+  ])
 
   const meta: PaginationMeta = {
     total,
@@ -391,7 +381,7 @@ export const getStocks = async (
     totalPages: Math.ceil(total / limit),
   }
 
-  return { data: sorted.map((s) => formatStock(s, lowStockThreshold)), meta }
+  return { data: stocks.map((s) => formatStock(s, lowStockThreshold)), meta }
 }
 
 export const getStockByUuid = async (

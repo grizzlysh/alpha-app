@@ -71,7 +71,7 @@ export const getDoctors = async (
   }
 
   const [data, total] = await prisma.$transaction([
-    prisma.doctor.findMany({ where, select: doctorSelect, orderBy: { [sortBy]: sortOrder }, skip, take: limit }),
+    prisma.doctor.findMany({ where, select: doctorSelect, orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }], skip, take: limit }),
     prisma.doctor.count({ where }),
   ])
 

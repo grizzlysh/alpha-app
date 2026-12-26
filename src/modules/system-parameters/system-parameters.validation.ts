@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const systemParameterQuerySchema = z.object({
   search: z.string().trim().optional(),
-  sortBy: z.enum(['key', 'createdAt']).optional().default('key'),
+  sortBy: z.enum(['key', 'value', 'createdAt', 'updatedAt']).optional().default('key'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),

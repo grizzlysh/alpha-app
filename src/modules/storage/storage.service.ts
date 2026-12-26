@@ -148,7 +148,7 @@ export const getCabinets = async (
   }
 
   const [data, total] = await prisma.$transaction([
-    prisma.storageCabinet.findMany({ where, select: cabinetSelect, orderBy: { [sortBy]: sortOrder }, skip, take: limit }),
+    prisma.storageCabinet.findMany({ where, select: cabinetSelect, orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }], skip, take: limit }),
     prisma.storageCabinet.count({ where }),
   ])
 
@@ -265,7 +265,7 @@ export const getShelves = async (
   }
 
   const [data, total] = await prisma.$transaction([
-    prisma.storageShelf.findMany({ where, select: shelfSelect, orderBy: { [sortBy]: sortOrder }, skip, take: limit }),
+    prisma.storageShelf.findMany({ where, select: shelfSelect, orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }], skip, take: limit }),
     prisma.storageShelf.count({ where }),
   ])
 
@@ -387,7 +387,7 @@ export const getBins = async (
   }
 
   const [data, total] = await prisma.$transaction([
-    prisma.storageBin.findMany({ where, select: binSelect, orderBy: { [sortBy]: sortOrder }, skip, take: limit }),
+    prisma.storageBin.findMany({ where, select: binSelect, orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }], skip, take: limit }),
     prisma.storageBin.count({ where }),
   ])
 

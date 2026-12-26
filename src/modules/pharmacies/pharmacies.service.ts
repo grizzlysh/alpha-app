@@ -136,7 +136,7 @@ export const getPharmacies = async (
     prisma.pharmacy.findMany({
       where,
       select: pharmacySelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),
@@ -467,7 +467,7 @@ export const getBusinessLicenses = async (
     prisma.businessLicense.findMany({
       where,
       select: businessLicenseSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),

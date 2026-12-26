@@ -223,7 +223,7 @@ export const getInvoices = async (
     prisma.invoice.findMany({
       where,
       select: invoiceSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),

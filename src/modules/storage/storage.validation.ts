@@ -19,7 +19,7 @@ export const updateCabinetSchema = z.object({
 export const cabinetQuerySchema = z.object({
   search: z.string().trim().optional(),
   status: z.nativeEnum(RecordStatus).optional(),
-  sortBy: z.enum(['name', 'code', 'createdAt']).optional().default('name'),
+  sortBy: z.enum(['name', 'code', 'status', 'createdAt']).optional().default('name'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),
@@ -45,7 +45,7 @@ export const updateShelfSchema = z.object({
 export const shelfQuerySchema = z.object({
   search: z.string().trim().optional(),
   status: z.nativeEnum(RecordStatus).optional(),
-  sortBy: z.enum(['name', 'code', 'level', 'createdAt']).optional().default('level'),
+  sortBy: z.enum(['name', 'code', 'level', 'status', 'createdAt']).optional().default('level'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),
@@ -69,7 +69,7 @@ export const updateBinSchema = z.object({
 export const binQuerySchema = z.object({
   search: z.string().trim().optional(),
   status: z.nativeEnum(RecordStatus).optional(),
-  sortBy: z.enum(['name', 'code', 'createdAt']).optional().default('code'),
+  sortBy: z.enum(['name', 'code', 'status', 'createdAt']).optional().default('code'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),

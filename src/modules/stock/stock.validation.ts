@@ -23,7 +23,7 @@ export const stockQuerySchema = z.object({
   isExpiringSoon: z.enum(['true', 'false']).optional(),
   /** A batch past its expiry date still has stock. */
   isExpired: z.enum(['true', 'false']).optional(),
-  sortBy: z.enum(['name', 'totalPieces', 'updatedAt']).optional().default('name'),
+  sortBy: z.enum(['name', 'type', 'totalPieces', 'reorderLevel', 'updatedAt']).optional().default('name'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(1000).optional().default(10),

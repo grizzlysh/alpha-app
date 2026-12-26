@@ -80,7 +80,7 @@ export const getDistributors = async (
     prisma.distributor.findMany({
       where,
       select: distributorSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),

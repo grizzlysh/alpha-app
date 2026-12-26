@@ -247,7 +247,7 @@ export const getStockReturns = async (
     prisma.stockReturn.findMany({
       where,
       select: stockReturnSelect,
-      orderBy: { [sortBy]: sortOrder },
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),

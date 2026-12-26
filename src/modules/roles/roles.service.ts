@@ -127,7 +127,7 @@ export const getRoles = async (
     prisma.role.findMany({
       where,
       select: roleSelect,
-      orderBy: [{ pharmacyId: 'asc' }, { [sortBy]: sortOrder }],
+      orderBy: [{ pharmacyId: 'asc' }, { [sortBy]: sortOrder }, { id: 'asc' }],
       skip,
       take: limit,
     }),

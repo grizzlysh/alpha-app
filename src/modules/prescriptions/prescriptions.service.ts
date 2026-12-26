@@ -145,7 +145,7 @@ export const getPrescriptions = async (
   }
 
   const [data, total] = await prisma.$transaction([
-    prisma.prescription.findMany({ where, select: listSelect, orderBy: { [sortBy]: sortOrder }, skip, take: limit }),
+    prisma.prescription.findMany({ where, select: listSelect, orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }], skip, take: limit }),
     prisma.prescription.count({ where }),
   ])
 

@@ -25,7 +25,7 @@ export const updateDistributorSchema = z.object({
 export const distributorQuerySchema = z.object({
   search: z.string().trim().optional(),
   status: z.enum(RecordStatus).optional(),
-  sortBy: z.enum(['name', 'createdAt']).optional().default('name'),
+  sortBy: z.enum(['name', 'contactPerson', 'phone', 'permitNumber', 'email', 'createdAt']).optional().default('name'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),

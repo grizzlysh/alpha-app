@@ -40,7 +40,7 @@ export const invoiceQuerySchema = z.object({
   dateFrom: z.string().trim().optional(),
   dateTo: z.string().trim().optional(),
   sortBy: z
-    .enum(['invoiceDate', 'createdAt', 'totalAmount'])
+    .enum(['invoiceNumber', 'invoiceDate', 'createdAt', 'totalAmount'])
     .optional()
     .default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),

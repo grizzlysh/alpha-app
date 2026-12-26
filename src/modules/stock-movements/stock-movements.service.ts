@@ -131,7 +131,7 @@ export const listStockMovements = async (
     prisma.stockMovement.findMany({
       where,
       select: movementListSelect,
-      orderBy: { createdAt: sortOrder },
+      orderBy: [{ createdAt: sortOrder }, { id: sortOrder }],
       skip,
       take: limit,
     }),
