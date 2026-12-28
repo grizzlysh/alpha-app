@@ -68,6 +68,17 @@ export const getBusinessParameters = async (
   }
 }
 
+const POS_KEYS = ['PPN_PERCENTAGE_SELL', 'MAX_DISCOUNT_PERCENTAGE', 'RESTRICTED_SALE_LIMIT']
+
+export const getPosParameters = async (pharmacyId: number): Promise<BusinessParameterResponse[]> => {
+  const params = await prisma.businessParameter.findMany({
+    where: { pharmacyId, key: { in: POS_KEYS } },
+    orderBy: { key: 'asc' },
+    select: businessParameterSelect,
+  })
+  return params.map(formatResponse)
+}
+
 export const getBusinessParameterByUuid = async (
   uuid: string,
   pharmacyId: number

@@ -1,5 +1,5 @@
 import { parseUuid } from '@utils/parseUuid'
-import { Response, NextFunction } from 'express'
+import { Request, Response, NextFunction } from 'express'
 import * as BusinessParameterService from './business-parameters.service'
 import {
   GetBusinessParametersRequest,
@@ -21,6 +21,14 @@ export const getBusinessParameters = async (
     )
 
     sendPaginated(res, MESSAGE_CODES.PHARMACY_PARAMETERS_FETCHED, data, meta)
+  } catch (err) {
+    next(err)
+  }
+}
+
+export const getPosParameters = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    sendSuccess(res, MESSAGE_CODES.PHARMACY_PARAMETERS_FETCHED, await BusinessParameterService.getPosParameters(req.user!.pharmacyId!))
   } catch (err) {
     next(err)
   }
