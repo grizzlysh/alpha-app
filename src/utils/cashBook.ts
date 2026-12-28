@@ -62,6 +62,16 @@ export const isCounted = (account: Pick<CashAccount, 'countFrom'>, occurredAt: D
 export const startOfToday = async (): Promise<Date> =>
   DateTime.now().setZone(await getTimezone()).startOf('day').toUTC().toJSDate()
 
+/**
+ * Payment forms send a day without a time. For a payment dated the day it was
+ * entered, use the moment of entry, so the newest money comes first in the list.
+ */
+const momentOf = async (paymentDate: Date, enteredAt: Date): Promise<Date> => {
+  const zone = await getTimezone()
+  const day = (d: Date): string | null => DateTime.fromJSDate(d, { zone }).toISODate()
+  return day(paymentDate) === day(enteredAt) ? enteredAt : paymentDate
+}
+
 /** Writes (or brings up to date) the entry of a payment on a sale. */
 export const syncSalePaymentEntry = async (tx: Tx, historyId: number): Promise<void> => {
   const h = await tx.salePaymentHistory.findUniqueOrThrow({
@@ -70,6 +80,7 @@ export const syncSalePaymentEntry = async (tx: Tx, historyId: number): Promise<v
       amount: true,
       paymentMethod: true,
       paymentDate: true,
+      createdAt: true,
       shiftId: true,
       createdById: true,
       cashEntry: { select: { id: true, account: { select: { kind: true } } } },
@@ -80,7 +91,7 @@ export const syncSalePaymentEntry = async (tx: Tx, historyId: number): Promise<v
   const kind = kindOf(h.paymentMethod)
   const shiftId = kind === CashAccountKind.CASH ? h.shiftId : null
   const account = shiftId !== null ? await shiftAccount(tx, pharmacyId, shiftId) : await defaultAccount(tx, pharmacyId, kind)
-  const occurredAt = h.paymentDate
+  const occurredAt = await momentOf(h.paymentDate, h.createdAt)
 
   if (h.cashEntry) {
     // The money stays where it was unless the payment changed kind.
@@ -134,6 +145,7 @@ export const syncInvoicePaymentEntry = async (tx: Tx, historyId: number, account
       amount: true,
       paymentMethod: true,
       paymentDate: true,
+      createdAt: true,
       createdById: true,
       cashEntry: { select: { id: true, account: true } },
       invoicePayment: { select: { invoice: { select: { pharmacyId: true } } } },
@@ -142,15 +154,12 @@ export const syncInvoicePaymentEntry = async (tx: Tx, historyId: number, account
   const { pharmacyId } = h.invoicePayment.invoice
   const keep = h.cashEntry && !accountUuid && h.cashEntry.account.kind === kindOf(h.paymentMethod)
   const account = keep ? h.cashEntry!.account : await accountForInvoicePayment(tx, pharmacyId, h.paymentMethod, accountUuid)
-  const fields = {
-    accountId: account.id,
-    amount: h.amount,
-    occurredAt: h.paymentDate,
-  }
+  const occurredAt = await momentOf(h.paymentDate, h.createdAt)
+  const fields = { accountId: account.id, amount: h.amount, occurredAt }
   if (h.cashEntry) {
     await tx.cashEntry.update({
       where: { id: h.cashEntry.id },
-      data: { ...fields, ...(!keep && { counted: isCounted(account, h.paymentDate, null) }) },
+      data: { ...fields, ...(!keep && { counted: isCounted(account, occurredAt, null) }) },
     })
     return
   }
@@ -160,7 +169,7 @@ export const syncInvoicePaymentEntry = async (tx: Tx, historyId: number, account
       pharmacyId,
       type: CashEntryType.OUT,
       source: CashEntrySource.INVOICE,
-      counted: isCounted(account, h.paymentDate, null),
+      counted: isCounted(account, occurredAt, null),
       invoicePaymentHistoryId: historyId,
       createdById: h.createdById,
     },
