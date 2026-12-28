@@ -83,6 +83,7 @@ export const EXACT_TRANSLATIONS: Record<string, string> = {
   'Value must be a number of 0 or more': 'Nilai harus berupa angka 0 atau lebih',
   'Percentage must be between 0 and 100': 'Persentase harus antara 0 sampai 100',
   'Value must be true or false': 'Nilai harus true atau false',
+  'Value is not one of the available options': 'Nilai tidak ada di pilihan yang tersedia',
   'Invoice has recorded payments and cannot be deleted': 'Faktur sudah ada pembayarannya dan tidak bisa dihapus',
   'Stock from this invoice has already been used and the invoice cannot be deleted': 'Stok dari faktur ini sudah terpakai (terjual, diretur, dimusnahkan, atau disesuaikan), jadi faktur tidak bisa dihapus',
   'A narcotics purchase order can hold only one medicine': 'Satu surat pesanan narkotika hanya untuk satu jenis obat',

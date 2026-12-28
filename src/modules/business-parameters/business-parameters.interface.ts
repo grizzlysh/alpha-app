@@ -1,3 +1,4 @@
+import { DataType } from '@prisma/client'
 import { Request } from 'express'
 import { ParamsDictionary } from 'express-serve-static-core'
 
@@ -47,6 +48,7 @@ export interface BusinessParameterResponse {
   uuid: string
   key: string
   value: string
+  dataType: DataType
   description: string | null
   createdAt: Date
   updatedAt: Date

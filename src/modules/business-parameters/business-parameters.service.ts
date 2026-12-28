@@ -1,7 +1,8 @@
-import { DataType, PharmacyCategory, Prisma } from '@prisma/client'
+import { PharmacyCategory, Prisma } from '@prisma/client'
 import { prisma } from '@config/db'
 import { audit } from '@utils/audit'
 import { MEDICINE_NAME_FORMAT_KEY, NAME_CASES, NAME_DISPLAY_CASE_KEY, PATIENT_CARE_MODE_KEY } from '@constants/defaultCatalog'
+import { assertValueMatchesType } from '@utils/parameterValue'
 import { isPatientCareMode } from '@utils/patientCare'
 import { applyNames, duplicateNames, isMedicineNameFormat, plannedNames } from '@utils/medicineName'
 import {
@@ -19,6 +20,7 @@ const businessParameterSelect = {
   uuid: true,
   key: true,
   value: true,
+  dataType: true,
   description: true,
   createdAt: true,
   updatedAt: true,
@@ -28,6 +30,7 @@ const formatResponse = (param: Prisma.BusinessParameterGetPayload<{ select: type
   uuid: param.uuid,
   key: param.key,
   value: param.value,
+  dataType: param.dataType,
   description: param.description,
   createdAt: param.createdAt,
   updatedAt: param.updatedAt,
@@ -75,18 +78,6 @@ export const getBusinessParameterByUuid = async (
   })
   if (!param) throw new NotFoundException('Business parameter not found')
   return formatResponse(param)
-}
-
-/** Rejects values the code reading the parameter couldn't use (e.g. a margin of "abc"). */
-const assertValueMatchesType = (dataType: DataType, value: string): void => {
-  if (dataType === DataType.NUMBER || dataType === DataType.PERCENTAGE) {
-    const n = Number(value)
-    if (!Number.isFinite(n) || n < 0) throw new BadRequestException('Value must be a number of 0 or more')
-    if (dataType === DataType.PERCENTAGE && n > 100) throw new BadRequestException('Percentage must be between 0 and 100')
-  }
-  if (dataType === DataType.BOOLEAN && value !== 'true' && value !== 'false') {
-    throw new BadRequestException('Value must be true or false')
-  }
 }
 
 export const updateBusinessParameter = async (

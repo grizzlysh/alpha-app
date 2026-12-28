@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@config/db'
+import { assertSystemParameterValue } from '@utils/parameterValue'
 import {
   SystemParameterQueryInput,
   UpdateSystemParameterInput,
@@ -14,6 +15,7 @@ const systemParameterSelect = {
   uuid: true,
   key: true,
   value: true,
+  dataType: true,
   description: true,
   createdAt: true,
   updatedAt: true,
@@ -23,6 +25,7 @@ const formatResponse = (param: Prisma.SystemParameterGetPayload<{ select: typeof
   uuid: param.uuid,
   key: param.key,
   value: param.value,
+  dataType: param.dataType,
   description: param.description,
   createdAt: param.createdAt,
   updatedAt: param.updatedAt,
@@ -83,10 +86,12 @@ export const updateSystemParameter = async (
 ): Promise<SystemParameterResponse> => {
   const existing = await prisma.systemParameter.findFirst({
     where: { uuid },
-    select: { id: true },
+    select: { id: true, key: true, dataType: true },
   })
 
   if (!existing) throw new NotFoundException('System parameter not found')
+
+  assertSystemParameterValue(existing.key, existing.dataType, data.value)
 
   const param = await prisma.systemParameter.update({
     where: { id: existing.id },
