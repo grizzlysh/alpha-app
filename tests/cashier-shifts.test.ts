@@ -71,23 +71,23 @@ describe('cashier shifts', () => {
     grandTotal = sale.body.data.grandTotal
   })
 
-  it('tracks cash in and out, and never lets more cash out than the drawer holds', async () => {
-    expect((await as(cashier).post(`/api/shifts/${shiftUuid}/cash-movements`, { type: 'IN', amount: 50000, note: 'Tambah kembalian' })).status).toBe(201)
-    expect((await as(cashier).post(`/api/shifts/${shiftUuid}/cash-movements`, { type: 'OUT', amount: 20000, note: 'Beli galon' })).status).toBe(201)
-    const tooMuch = await as(cashier).post(`/api/shifts/${shiftUuid}/cash-movements`, { type: 'OUT', amount: 10_000_000, note: 'x' })
-    expect(tooMuch.body.code).toBe('SHIFT_CASH_OUT_EXCEEDS')
+  it('takes an expense out of the till, and never more than the till holds', async () => {
+    const category = (await as(cashier).get('/api/cash/categories?type=OUT')).body.data[0].uuid
+    const spend = (amount: number) => as(cashier).post('/api/cash/entries', { type: 'OUT', categoryUuid: category, amount, note: 'Beli galon' })
+    expect((await spend(20000)).status).toBe(201)
+    expect((await spend(10_000_000)).body.code).toBe('SHIFT_CASH_OUT_EXCEEDS')
 
     const detail = (await as(cashier).get(`/api/shifts/${shiftUuid}`)).body.data
-    expect(detail.summary).toMatchObject({ saleCount: 1, cashSales: grandTotal, cashIn: 50000, cashOut: 20000, cashRefunds: 0 })
-    expect(detail.summary.expectedCash).toBeCloseTo(100000 + grandTotal + 30000, 2)
-    expect(detail.cashMovements).toHaveLength(2)
+    expect(detail.summary).toMatchObject({ saleCount: 1, cashSales: grandTotal, cashIn: 0, cashOut: 20000, cashRefunds: 0 })
+    expect(detail.summary.expectedCash).toBeCloseTo(100000 + grandTotal - 20000, 2)
+    expect(detail.expenses).toHaveLength(1)
   })
 
   it('a refund pays the cash back out of the current shift', async () => {
     expect((await as(cashier).patch(`/api/sales/${saleUuid}/refund`, { description: 'Salah obat' })).status).toBe(200)
     const s = (await as(cashier).get(`/api/shifts/${shiftUuid}`)).body.data.summary
     expect(s.cashRefunds).toBe(grandTotal)
-    expect(s.expectedCash).toBeCloseTo(130000, 2)
+    expect(s.expectedCash).toBeCloseTo(80000, 2)
   })
 
   it("other cashiers can't see or close it; the owner sees everyone's shifts", async () => {
@@ -98,13 +98,13 @@ describe('cashier shifts', () => {
   })
 
   it('closing with a difference over the tolerance needs a note, then freezes the totals', async () => {
-    const noNote = await as(cashier).post(`/api/shifts/${shiftUuid}/close`, { countedCash: 129000 })
+    const noNote = await as(cashier).post(`/api/shifts/${shiftUuid}/close`, { countedCash: 79000 })
     expect(noNote.body.code).toBe('SHIFT_DIFFERENCE_NOTE_REQUIRED')
 
-    const closed = await as(cashier).post(`/api/shifts/${shiftUuid}/close`, { countedCash: 129000, note: 'Kurang 1.000' })
+    const closed = await as(cashier).post(`/api/shifts/${shiftUuid}/close`, { countedCash: 79000, note: 'Kurang 1.000' })
     expect(closed.status).toBe(200)
-    expect(closed.body.data).toMatchObject({ status: 'CLOSED', countedCash: 129000, difference: -1000, closingNote: 'Kurang 1.000' })
-    expect(closed.body.data.summary.expectedCash).toBeCloseTo(130000, 2)
+    expect(closed.body.data).toMatchObject({ status: 'CLOSED', countedCash: 79000, difference: -1000, closingNote: 'Kurang 1.000' })
+    expect(closed.body.data.summary.expectedCash).toBeCloseTo(80000, 2)
 
     expect((await as(cashier).post(`/api/shifts/${shiftUuid}/close`, { countedCash: 1 })).body.code).toBe('SHIFT_ALREADY_CLOSED')
     expect((await sell(cashier)).body.code).toBe('SHIFT_NOT_OPEN')

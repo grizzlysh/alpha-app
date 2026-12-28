@@ -1,5 +1,6 @@
 import { PaymentStatus, PurchaseOrderStatus } from '@prisma/client'
 import { prisma } from '@config/db'
+import { syncInvoicePaymentEntry } from '@utils/cashBook'
 import { resolveSigner, signerLevelForMedicines } from '@utils/signer'
 import { withDocNumberRetry } from '@utils/generateDocNumbers'
 import { nextBatchBarcode } from '@utils/generateBarcode'
@@ -723,7 +724,7 @@ export const addPayment = async (
       },
     })
 
-    await tx.invoicePaymentHistory.create({
+    const history = await tx.invoicePaymentHistory.create({
       data: {
         invoicePaymentId: payment.id,
         amount: new Decimal(data.amount.toFixed(2)),
@@ -732,7 +733,9 @@ export const addPayment = async (
         description: data.description,
         createdById: userId,
       },
+      select: { id: true },
     })
+    await syncInvoicePaymentEntry(tx, history.id, data.accountUuid)
 
     await tx.invoice.update({
       where: { id: invoice.id },
@@ -770,14 +773,17 @@ export const updatePaymentHistory = async (
 
   if (!history) throw new NotFoundException('Payment record not found')
 
-  await prisma.invoicePaymentHistory.update({
-    where: { id: history.id },
-    data: {
-      ...(data.paymentMethod && { paymentMethod: data.paymentMethod }),
-      ...(data.paymentDate && { paymentDate: new Date(data.paymentDate) }),
-      ...(data.description !== undefined && { description: data.description }),
-      updatedById: userId,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.invoicePaymentHistory.update({
+      where: { id: history.id },
+      data: {
+        ...(data.paymentMethod && { paymentMethod: data.paymentMethod }),
+        ...(data.paymentDate && { paymentDate: new Date(data.paymentDate) }),
+        ...(data.description !== undefined && { description: data.description }),
+        updatedById: userId,
+      },
+    })
+    await syncInvoicePaymentEntry(tx, history.id, data.accountUuid)
   })
 
   const payment = await prisma.invoicePayment.findUnique({

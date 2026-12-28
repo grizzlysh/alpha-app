@@ -1,5 +1,6 @@
+import { CashEntryStatus } from '@prisma/client'
 import { Request } from 'express'
-import { CashMovementInput, CloseShiftInput, OpenShiftInput } from './shifts.validation'
+import { CloseShiftInput, OpenShiftInput } from './shifts.validation'
 import { ShiftSettings } from '@utils/cashierShift'
 
 export interface ShiftSummary {
@@ -53,8 +54,25 @@ export interface ShiftResponse {
   summary: ShiftSummary | null
 }
 
+/** An expense recorded in the cash book while the shift was open. */
+export interface ShiftExpense {
+  uuid: string
+  amount: number
+  note: string | null
+  status: CashEntryStatus
+  category: string | null
+  account: string
+  createdAt: Date
+  createdBy: string | null
+}
+
 export interface ShiftDetailResponse extends ShiftResponse {
+  /** Cash in and out recorded by older versions. */
   cashMovements: ShiftCashMovementResponse[]
+  /** Paid from this till. */
+  expenses: ShiftExpense[]
+  /** Paid from elsewhere meanwhile (managers only); not part of the till's figures. */
+  otherExpenses: ShiftExpense[]
   sales: ShiftSaleResponse[]
 }
 
@@ -71,6 +89,5 @@ export interface ShiftViewer {
 
 export type OpenShiftRequest = Request<object, object, OpenShiftInput>
 export type CloseShiftRequest = Request<{ shift_uuid: string }, object, CloseShiftInput>
-export type CashMovementRequest = Request<{ shift_uuid: string }, object, CashMovementInput>
 export type GetShiftRequest = Request<{ shift_uuid: string }>
 export type GetShiftsRequest = Request

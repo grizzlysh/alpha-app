@@ -1,5 +1,6 @@
 import { PrismaClient, PlatformRole, AppRole, RecordStatus, DataType, Prisma } from '@prisma/client'
 import { ensureBusinessParams, ensureWalkInCustomer } from '../../src/utils/pharmacyDefaults'
+import { ensureCashDefaults } from '../../src/utils/cashBook'
 import bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
@@ -101,6 +102,9 @@ const PERMISSIONS = [
   { module: 'settings',           action: 'update' },
   { module: 'shifts',             action: 'read' },
   { module: 'shifts',             action: 'manage' },
+  { module: 'cash',               action: 'read' },
+  { module: 'cash',               action: 'manage' },
+  { module: 'expenses',           action: 'create' },
   { module: 'audit_logs',         action: 'read' },
   { module: 'dashboard',          action: 'read' },
   { module: 'dashboard',          action: 'advanced' },
@@ -137,13 +141,14 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     'reports.read', 'reports.export',
     'business_parameters.read', 'pharmacies.read', 'licenses.read',
     'shifts.read', 'shifts.manage',
+    'cash.read', 'cash.manage', 'expenses.create',
     'dashboard.read', 'dashboard.advanced',
   ),
 
   HEAD_PHARMACIST: excluded('system_parameters', 'pharmacies'),
 
   // Pharmacists run the queue but don't examine patients (that's the doctor's job).
-  PHARMACIST: excluded('users', 'roles', 'permissions', 'pharmacies', 'system_parameters').filter((k) => k !== 'examinations.perform' && k !== 'shifts.manage' && k !== 'audit_logs.read'),
+  PHARMACIST: excluded('users', 'roles', 'permissions', 'pharmacies', 'system_parameters', 'cash').filter((k) => k !== 'examinations.perform' && k !== 'shifts.manage' && k !== 'audit_logs.read'),
 
   CASHIER: only(
     'customers.read', 'customers.create', 'customers.update',
@@ -151,6 +156,7 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     'stock.read',
     'sales.read', 'sales.create', 'sales.update', 'sales.delete',
     'shifts.read',
+    'expenses.create',
     'prescriptions.read',
     'doctors.read',
     'storage.read',
@@ -288,6 +294,7 @@ async function main() {
   for (const ph of pharmacies) {
     paramsAdded += await ensureBusinessParams(prisma as unknown as Prisma.TransactionClient, ph.id, platformAdmin.id)
     await ensureWalkInCustomer(prisma as unknown as Prisma.TransactionClient, ph.id, platformAdmin.id)
+    await ensureCashDefaults(prisma as unknown as Prisma.TransactionClient, ph.id)
   }
   console.log(`  ${pharmacies.length} pharmacies, ${paramsAdded} missing business parameters added`)
   // Regulated medicine types: controlled, prescription-only, own order-letter series.
@@ -300,6 +307,9 @@ async function main() {
   // Not expressible in schema.prisma, so `db push` never creates it.
   await prisma.$executeRawUnsafe(
     `CREATE UNIQUE INDEX IF NOT EXISTS "trx_cashier_shifts_one_open_per_cashier" ON "trx_cashier_shifts"("pharmacy_id", "user_id") WHERE "status" = 'OPEN'`
+  )
+  await prisma.$executeRawUnsafe(
+    `CREATE UNIQUE INDEX IF NOT EXISTS "mst_cash_accounts_one_default_per_kind" ON "mst_cash_accounts"("pharmacy_id", "kind") WHERE "is_default"`
   )
 
   // ── Summary ───────────────────────────────────────────────────────────────

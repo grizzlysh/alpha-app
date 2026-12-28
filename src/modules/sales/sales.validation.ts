@@ -1,4 +1,5 @@
-import { SaleType, SaleStatus, PaymentMethod, PaymentStatus } from '@prisma/client'
+import { SaleType, SaleStatus, PaymentStatus } from '@prisma/client'
+import { moneyMethod } from '@utils/moneyMethod'
 import { z } from 'zod'
 
 const inlinePrescriptionItemSchema = z.object({
@@ -33,7 +34,7 @@ export const createSaleDetailSchema = z.object({
 })
 
 export const createSalePaymentSchema = z.object({
-  paymentMethod: z.enum(PaymentMethod),
+  paymentMethod: moneyMethod,
   description: z.string().trim().optional(),
 })
 
@@ -57,6 +58,8 @@ export const createSaleSchema = z
       .array(createSaleDetailSchema)
       .min(1, { message: 'At least one item is required' }),
     payment: createSalePaymentSchema.optional(),
+    // Credit sales only: what the customer pays right away.
+    downPayment: z.object({ amount: z.number().positive(), paymentMethod: moneyMethod }).optional(),
     prescriptionUuid: z.string().trim().uuid().optional(),
     prescription: inlinePrescriptionSchema.optional(),
   })
@@ -95,7 +98,7 @@ export const cancelSaleSchema = z.object({
 
 export const addPaymentSchema = z.object({
   paidAmount: z.number().positive({ message: 'Paid amount must be positive' }),
-  paymentMethod: z.enum(PaymentMethod),
+  paymentMethod: moneyMethod,
   paymentDate: z.string().trim().min(1, { message: 'Payment date is required' }),
   description: z.string().trim().optional(),
 })
@@ -115,7 +118,7 @@ export const saleQuerySchema = z.object({
 })
 
 export const updatePaymentHistorySchema = z.object({
-  paymentMethod: z.enum(PaymentMethod).optional(),
+  paymentMethod: moneyMethod.optional(),
   paymentDate: z.string().trim().min(1).optional(),
   description: z.string().trim().optional(),
 })
