@@ -18,7 +18,7 @@ import {
   updateCategorySchema,
 } from './cash.validation'
 
-// EXPENSES_CREATE records expenses and sees one's own; CASH_READ sees the whole
+// EXPENSES_CREATE records income and expenses for review and sees one's own; CASH_READ sees the whole
 // book; CASH_MANAGE also reviews, transfers and keeps accounts and categories.
 const router: Router = Router()
 router.use(authenticate)

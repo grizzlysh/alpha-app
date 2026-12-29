@@ -63,11 +63,10 @@ interface SummaryDecimals {
   expectedCash: Decimal
 }
 
-/** Expenses paid from this shift's till. */
-const tillExpenses = (shiftId: number): Prisma.CashEntryWhereInput => ({
+/** Income and expenses recorded for this shift's till. */
+const tillEntries = (shiftId: number): Prisma.CashEntryWhereInput => ({
   shiftId,
   source: CashEntrySource.MANUAL,
-  type: CashEntryType.OUT,
   status: { not: CashEntryStatus.VOID },
 })
 
@@ -78,7 +77,7 @@ export const lockShift = async (tx: Prisma.TransactionClient, shiftId: number): 
 
 /** The shift's money, worked out from its payments, refunds and cash movements. */
 export const computeSummary = async (db: Db, shiftId: number, openingCash: Decimal): Promise<SummaryDecimals> => {
-  const [byMethod, refunds, movements, expenses, saleCount] = await Promise.all([
+  const [byMethod, refunds, movements, entries, saleCount] = await Promise.all([
     db.salePaymentHistory.groupBy({ by: ['paymentMethod'], where: { shiftId }, _sum: { amount: true } }),
     // A refund pays back the cash the sale took, whichever shift took it.
     db.salePaymentHistory.aggregate({
@@ -87,7 +86,7 @@ export const computeSummary = async (db: Db, shiftId: number, openingCash: Decim
     }),
     // Cash put in or taken out by older versions, before the expenses menu.
     db.shiftCashMovement.groupBy({ by: ['type'], where: { shiftId }, _sum: { amount: true } }),
-    db.cashEntry.aggregate({ where: tillExpenses(shiftId), _sum: { amount: true } }),
+    db.cashEntry.groupBy({ by: ['type'], where: tillEntries(shiftId), _sum: { amount: true } }),
     db.sale.count({ where: { shiftId, deletedAt: null } }),
   ])
 
@@ -97,8 +96,10 @@ export const computeSummary = async (db: Db, shiftId: number, openingCash: Decim
     .filter((r) => r.paymentMethod !== PaymentMethod.CASH)
     .reduce((acc, r) => acc.add(r._sum.amount ?? ZERO), ZERO)
   const cashRefunds = refunds._sum.amount ?? ZERO
-  const cashIn = movements.find((m) => m.type === 'IN')?._sum.amount ?? ZERO
-  const cashOut = (movements.find((m) => m.type === 'OUT')?._sum.amount ?? ZERO).add(expenses._sum.amount ?? ZERO)
+  const moved = (type: CashEntryType): Decimal =>
+    [...movements, ...entries].filter((m) => m.type === type).reduce((sum, m) => sum.add(m._sum.amount ?? ZERO), ZERO)
+  const cashIn = moved(CashEntryType.IN)
+  const cashOut = moved(CashEntryType.OUT)
   const expectedCash = openingCash.add(cashSales).sub(cashRefunds).add(cashIn).sub(cashOut)
 
   return { saleCount, cashSales, nonCashSales, cashRefunds, cashIn, cashOut, expectedCash }
@@ -264,6 +265,7 @@ export const closeShift = async (
 }
 
 const shiftExpenseSelect = {
+  type: true,
   uuid: true,
   amount: true,
   note: true,
@@ -288,14 +290,14 @@ const formatShiftExpense = (e: Prisma.CashEntryGetPayload<{ select: typeof shift
 export const getShift = async (uuid: string, pharmacyId: number, viewer: ShiftViewer): Promise<ShiftDetailResponse> => {
   const settings = await getShiftSettings(pharmacyId)
   const row = await loadShift(prisma, uuid, pharmacyId, viewer)
-  const [base, movements, expenses, otherExpenses, sales] = await Promise.all([
+  const [base, movements, entries, otherExpenses, sales] = await Promise.all([
     formatShift(prisma, row, viewer, settings),
     prisma.shiftCashMovement.findMany({
       where: { shiftId: row.id },
       orderBy: { createdAt: 'asc' },
       select: { uuid: true, type: true, amount: true, note: true, createdAt: true, createdByUser: { select: { name: true } } },
     }),
-    prisma.cashEntry.findMany({ where: tillExpenses(row.id), orderBy: { createdAt: 'asc' }, select: shiftExpenseSelect }),
+    prisma.cashEntry.findMany({ where: tillEntries(row.id), orderBy: { createdAt: 'asc' }, select: shiftExpenseSelect }),
     // For managers, as information only: paid from elsewhere while this shift was open.
     viewer.canManage
       ? prisma.cashEntry.findMany({
@@ -328,7 +330,8 @@ export const getShift = async (uuid: string, pharmacyId: number, viewer: ShiftVi
       createdAt: m.createdAt,
       createdBy: m.createdByUser?.name ?? null,
     })),
-    expenses: expenses.map(formatShiftExpense),
+    incomes: entries.filter((e) => e.type === CashEntryType.IN).map(formatShiftExpense),
+    expenses: entries.filter((e) => e.type === CashEntryType.OUT).map(formatShiftExpense),
     otherExpenses: otherExpenses.map(formatShiftExpense),
     // With a blind close the cashier still sees which sales they made, not the takings.
     sales: sales.map((s) => ({

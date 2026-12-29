@@ -229,11 +229,11 @@ export const getSources = async (pharmacyId: number, viewer: CashViewer): Promis
 
 // ── Categories ────────────────────────────────────────
 
-const categorySelect = { uuid: true, name: true, type: true, reminderDay: true, isActive: true } satisfies Prisma.CashCategorySelect
+const categorySelect = { uuid: true, name: true, type: true, reminderDay: true, managerOnly: true, isActive: true } satisfies Prisma.CashCategorySelect
 
-export const getCategories = async (pharmacyId: number, type?: CashEntryType): Promise<CashCategoryResponse[]> =>
+export const getCategories = async (pharmacyId: number, viewer: CashViewer, type?: CashEntryType): Promise<CashCategoryResponse[]> =>
   prisma.cashCategory.findMany({
-    where: { pharmacyId, ...(type && { type }) },
+    where: { pharmacyId, ...(type && { type }), ...(!viewer.canRead && !viewer.canManage && { managerOnly: false }) },
     orderBy: [{ type: 'asc' }, { name: 'asc' }, { id: 'asc' }],
     select: categorySelect,
   })
@@ -241,7 +241,7 @@ export const getCategories = async (pharmacyId: number, type?: CashEntryType): P
 export const createCategory = async (pharmacyId: number, data: CreateCategoryInput): Promise<CashCategoryResponse> => {
   const reminderDay = data.type === CashEntryType.OUT ? (data.reminderDay ?? null) : null
   try {
-    const category = await prisma.cashCategory.create({ data: { pharmacyId, name: data.name, type: data.type, reminderDay }, select: categorySelect })
+    const category = await prisma.cashCategory.create({ data: { pharmacyId, name: data.name, type: data.type, reminderDay, managerOnly: data.managerOnly }, select: categorySelect })
     await refreshCashAlerts(pharmacyId)
     return category
   } catch (e) {
@@ -260,7 +260,7 @@ export const updateCategory = async (uuid: string, pharmacyId: number, data: Upd
   try {
     const category = await prisma.cashCategory.update({
       where: { id },
-      data: { name: data.name, isActive: data.isActive, ...(type === CashEntryType.OUT && { reminderDay: data.reminderDay }) },
+      data: { name: data.name, isActive: data.isActive, managerOnly: data.managerOnly, ...(type === CashEntryType.OUT && { reminderDay: data.reminderDay }) },
       select: categorySelect,
     })
     await refreshCashAlerts(pharmacyId)
@@ -351,7 +351,7 @@ export const getEntries = async (
   const contains = { contains: search, mode: 'insensitive' as const }
   const where: Prisma.CashEntryWhereInput = {
     pharmacyId,
-    // Staff who can only record expenses see just their own.
+    // Staff who can only record entries see just their own.
     ...(!viewer.canRead && { createdById: viewer.userId }),
     ...(viewer.canRead ? source && { source } : { source: CashEntrySource.MANUAL }),
     ...(type && { type }),
@@ -412,25 +412,24 @@ const resolvePlace = async (
 }
 
 export const createEntry = async (pharmacyId: number, viewer: CashViewer, data: CreateEntryInput): Promise<CashEntryResponse> => {
-  if (data.type === CashEntryType.IN) {
-    if (!viewer.canManage) throw new ForbiddenException('CASH_INCOME_FORBIDDEN')
-    if (data.shiftUuid) throw new BadRequestException('CASH_TILL_EXPENSE_ONLY')
-  }
   const date = await entryDate(data.date)
   const uuid = await prisma.$transaction(async (tx) => {
     const category = await tx.cashCategory.findFirst({ where: { uuid: data.categoryUuid, pharmacyId, type: data.type, isActive: true } })
     if (!category) throw new BadRequestException('CASH_CATEGORY_NOT_FOUND')
+    if (category.managerOnly && !viewer.canManage) throw new ForbiddenException('CASH_CATEGORY_MANAGER_ONLY')
     const { account, shiftId } = await resolvePlace(tx, pharmacyId, viewer, data)
     const amount = money(data.amount)
-    // Cash leaves the till at the moment it is recorded.
+    // Cash enters or leaves the till at the moment it is recorded.
     const occurredAt = shiftId !== null ? new Date() : date
 
     if (shiftId !== null) {
       await lockShift(tx, shiftId)
       const shift = await tx.cashierShift.findUniqueOrThrow({ where: { id: shiftId }, select: { openingCash: true, status: true } })
       if (shift.status !== ShiftStatus.OPEN) throw new BadRequestException('SHIFT_ALREADY_CLOSED')
-      const { expectedCash } = await computeSummary(tx, shiftId, shift.openingCash)
-      if (amount.gt(expectedCash)) throw new BadRequestException('SHIFT_CASH_OUT_EXCEEDS')
+      if (data.type === CashEntryType.OUT) {
+        const { expectedCash } = await computeSummary(tx, shiftId, shift.openingCash)
+        if (amount.gt(expectedCash)) throw new BadRequestException('SHIFT_CASH_OUT_EXCEEDS')
+      }
     }
 
     const entry = await tx.cashEntry.create({
@@ -511,6 +510,10 @@ export const reviewEntry = async (
   reason?: string
 ): Promise<CashEntryResponse> => {
   await prisma.$transaction(async (tx) => {
+    // Rejecting means "pay it back", which only fits an expense; wrong income is cancelled.
+    if (!approve && (await tx.cashEntry.count({ where: { uuid, pharmacyId, type: CashEntryType.IN } })) > 0) {
+      throw new BadRequestException('CASH_INCOME_NOT_REJECTABLE')
+    }
     await changeStatus(tx, uuid, pharmacyId, CashEntryStatus.PENDING, {
       status: approve ? CashEntryStatus.APPROVED : CashEntryStatus.REJECTED,
       reviewedById: viewer.userId,

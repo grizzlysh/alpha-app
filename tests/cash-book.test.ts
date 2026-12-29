@@ -168,13 +168,31 @@ describe('cash book', () => {
     expect(await balance('Brankas')).toBe(start - 20_000)
   })
 
-  it('a cashier sees only their own expenses, no balances, and records no income', async () => {
+  it('a cashier sees only their own entries, and no balances', async () => {
     const list = (await as(cashier).get('/api/cash/entries')).body
     expect(list.meta.total).toBe(3)
     for (const path of ['accounts', 'summary', 'position']) expect((await as(cashier).get(`/api/cash/${path}`)).status).toBe(403)
-    const income = await as(cashier).post('/api/cash/entries', { type: 'IN', categoryUuid: await category('IN', 'Modal'), amount: 1 })
-    expect(income.status).toBe(403)
     expect((await as(cashier).post('/api/cash/transfers', {})).status).toBe(403)
+  })
+
+  it('staff record other income for review, but not in the manager-only categories', async () => {
+    const start = await balance('Brankas')
+    const modal = await category('IN', 'Modal')
+    const seen = (await as(cashier).get('/api/cash/categories?type=IN')).body.data.map((c: { name: string }) => c.name)
+    expect(seen).toEqual(['Hibah', 'Lain-lain'])
+    const earn = (categoryUuid: string) => as(cashier).post('/api/cash/entries', { type: 'IN', categoryUuid, amount: 30_000 })
+    expect((await earn(modal)).body.code).toBe('CASH_CATEGORY_MANAGER_ONLY')
+
+    const kardus = (await earn(await category('IN', 'Lain-lain'))).body.data
+    expect(kardus).toMatchObject({ status: 'PENDING', type: 'IN', account: { name: 'Brankas' }, canVoid: true })
+    expect(await balance('Brankas')).toBe(start + 30_000)
+    const review = (await as(f.owner).get('/api/notifications')).body.data.items.find((n: { type: string }) => n.type === 'CASH_REVIEW_PENDING')
+    expect(review).toMatchObject({ count: 1, link: '/cash?tab=income&status=PENDING' })
+
+    // Wrong income is cancelled, not "rejected until paid back".
+    expect((await as(f.owner).patch(`/api/cash/entries/${kardus.uuid}/reject`, { reason: 'x' })).body.code).toBe('CASH_INCOME_NOT_REJECTABLE')
+    expect((await as(f.owner).patch(`/api/cash/entries/${kardus.uuid}/void`, { reason: 'Salah catat' })).body.data.status).toBe('VOID')
+    expect(await balance('Brankas')).toBe(start)
   })
 
   it('income, transfers and the period summary', async () => {
@@ -220,13 +238,16 @@ describe('cash book', () => {
 
     const fromTill = (await as(cashier).post('/api/cash/entries', { type: 'OUT', categoryUuid, amount: 20_000 })).body.data
     expect(fromTill.shift.shiftNumber).toBe(shift.shiftNumber)
+    // Other income goes into the same till.
+    const sold = (await as(cashier).post('/api/cash/entries', { type: 'IN', categoryUuid: await category('IN', 'Lain-lain'), amount: 5_000 })).body.data
+    expect(sold.shift.shiftNumber).toBe(shift.shiftNumber)
     // The owner pays from the safe meanwhile: listed with the shift, not taken from its till.
     const brankas = await till()
     await as(f.owner).post('/api/cash/entries', { type: 'OUT', categoryUuid, amount: 50_000, accountUuid: brankas.uuid })
-    expect(await till()).toMatchObject({ balance: start - 70_000, inTills: 180_000 })
+    expect(await till()).toMatchObject({ balance: start - 65_000, inTills: 185_000 })
     const detail = (await as(f.owner).get(`/api/shifts/${shift.uuid}`)).body.data
-    expect(detail.summary).toMatchObject({ cashOut: 20_000, expectedCash: 180_000 })
-    expect(detail).toMatchObject({ expenses: [{ amount: 20_000 }], otherExpenses: [{ amount: 50_000 }] })
+    expect(detail.summary).toMatchObject({ cashIn: 5_000, cashOut: 20_000, expectedCash: 185_000 })
+    expect(detail).toMatchObject({ incomes: [{ amount: 5_000 }], expenses: [{ amount: 20_000 }], otherExpenses: [{ amount: 50_000 }] })
     expect((await as(cashier).get(`/api/shifts/${shift.uuid}`)).body.data.otherExpenses).toEqual([])
 
     expect((await as(cashier).post(`/api/shifts/${shift.uuid}/close`, { countedCash: 175_000, note: 'Kurang' })).status).toBe(200)
