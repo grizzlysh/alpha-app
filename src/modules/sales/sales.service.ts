@@ -1,5 +1,6 @@
 import { SaleStatus, SaleType, PaymentStatus, PrescriptionStatus, PrescriptionDetailStatus, Prisma } from '@prisma/client'
 import { prisma } from '@config/db'
+import { recordRefund, syncSalePaymentEntry } from '@utils/cashBook'
 import { audit } from '@utils/audit'
 import {
   CreateSaleInput,
@@ -617,47 +618,47 @@ const deductStockForSale = async (
   }
 }
 
+const downPaymentOf = (data: Pick<CreateSaleInput, 'downPayment'>): Decimal => new Decimal((data.downPayment?.amount ?? 0).toFixed(2))
+
+/** A cash sale is paid in full; a credit sale starts with its down payment, if any. */
 const createSalePaymentRecord = async (
   tx: Prisma.TransactionClient,
   saleId: number,
   saleType: SaleType,
   grandTotal: Decimal,
-  payment: CreateSaleInput['payment'],
+  data: Pick<CreateSaleInput, 'payment' | 'downPayment'>,
   soldAt: Date,
   userId: number,
   shiftId: number | null
 ): Promise<void> => {
-  if (saleType === SaleType.CASH) {
-    await tx.salePayment.create({
-      data: {
-        saleId,
-        totalAmount: grandTotal,
-        paidAmount: grandTotal,
-        paymentStatus: PaymentStatus.PAID,
-        createdById: userId,
+  const isCash = saleType === SaleType.CASH
+  const paid = isCash ? grandTotal : downPaymentOf(data)
+  if (!isCash && paid.gt(0) && paid.gte(grandTotal)) throw new BadRequestException('DOWN_PAYMENT_TOO_LARGE')
+  const takesMoney = isCash || paid.gt(0)
+
+  const payment = await tx.salePayment.create({
+    data: {
+      saleId,
+      totalAmount: grandTotal,
+      paidAmount: paid,
+      paymentStatus: isCash ? PaymentStatus.PAID : paid.gt(0) ? PaymentStatus.PARTIAL : PaymentStatus.UNPAID,
+      createdById: userId,
+      ...(takesMoney && {
         history: {
           create: {
-            amount: grandTotal,
-            paymentMethod: payment!.paymentMethod,
+            amount: paid,
+            paymentMethod: isCash ? data.payment!.paymentMethod : data.downPayment!.paymentMethod,
             paymentDate: soldAt,
-            description: payment?.description,
+            description: data.payment?.description,
             shiftId,
             createdById: userId,
           },
         },
-      },
-    })
-  } else {
-    await tx.salePayment.create({
-      data: {
-        saleId,
-        totalAmount: grandTotal,
-        paidAmount: new Decimal(0),
-        paymentStatus: PaymentStatus.UNPAID,
-        createdById: userId,
-      },
-    })
-  }
+      }),
+    },
+    select: { history: { select: { id: true } } },
+  })
+  for (const h of payment.history) await syncSalePaymentEntry(tx, h.id)
 }
 
 const resolveSaleCustomer = async (
@@ -839,7 +840,7 @@ export const createSale = async (
         saleType,
         status: data.isPending ? SaleStatus.PENDING : SaleStatus.COMPLETED,
         ...totals,
-        paidAmount: isCashCompleted ? totals.grandTotal : new Decimal(0),
+        paidAmount: isCashCompleted ? totals.grandTotal : data.isPending ? new Decimal(0) : downPaymentOf(data),
         dueDate,
         soldAt,
         shiftId,
@@ -875,7 +876,7 @@ export const createSale = async (
       }
     } else {
       await deductStockForSale(tx, lines, sale.details.map((d) => d.id), pharmacyId, userId)
-      await createSalePaymentRecord(tx, sale.id, saleType, totals.grandTotal, data.payment, soldAt, userId, shiftId)
+      await createSalePaymentRecord(tx, sale.id, saleType, totals.grandTotal, data, soldAt, userId, shiftId)
       if (prescriptionId && !data.prescription) {
         await syncPrescriptionDispensing(tx, prescriptionId, sale.id, lines, 1, userId)
       }
@@ -947,7 +948,7 @@ export const completeSale = async (
         saleType,
         status: SaleStatus.COMPLETED,
         ...totals,
-        paidAmount: saleType === SaleType.CASH ? totals.grandTotal : new Decimal(0),
+        paidAmount: saleType === SaleType.CASH ? totals.grandTotal : downPaymentOf(data),
         soldAt,
         shiftId,
         ...(dueDate && { dueDate }),
@@ -970,7 +971,7 @@ export const completeSale = async (
     }
 
     await deductStockForSale(tx, lines, updated.details.map((d) => d.id), pharmacyId, userId)
-    await createSalePaymentRecord(tx, existing.id, saleType, totals.grandTotal, data.payment, soldAt, userId, shiftId)
+    await createSalePaymentRecord(tx, existing.id, saleType, totals.grandTotal, data, soldAt, userId, shiftId)
     if (prescriptionId && !data.prescription) {
       await syncPrescriptionDispensing(tx, prescriptionId, existing.id, lines, 1, userId)
     }
@@ -1140,6 +1141,8 @@ export const cancelOrRefundSale = async (
       changes: { status: { from: sale.status, to: status } },
       metadata: { reason: data.description, grandTotal: sale.grandTotal.toString(), paidBack: sale.paidAmount.toString() },
     })
+
+    if (paysBack) await recordRefund(tx, { pharmacyId, saleId: sale.id, shiftId: refundShiftId, userId })
 
     // ── Update Payment Status ─────────────────────
     if (sale.payment) {
@@ -1327,7 +1330,7 @@ export const addPayment = async (
       },
     })
 
-    await tx.salePaymentHistory.create({
+    const history = await tx.salePaymentHistory.create({
       data: {
         salePaymentId: sale.payment.id,
         amount: new Decimal(data.paidAmount.toFixed(2)),
@@ -1337,7 +1340,9 @@ export const addPayment = async (
         shiftId,
         createdById: userId,
       },
+      select: { id: true },
     })
+    await syncSalePaymentEntry(tx, history.id)
 
     // update sale paid amount
     await tx.sale.update({
@@ -1390,20 +1395,24 @@ export const updatePaymentHistory = async (
       uuid: historyUuid,
       salePayment: { sale: { pharmacyId, deletedAt: null } },
     },
-    select: { id: true, salePaymentId: true, shift: { select: { status: true } } },
+    select: { id: true, salePaymentId: true, shift: { select: { status: true } }, salePayment: { select: { sale: { select: { status: true } } } } },
   })
 
   if (!history) throw new NotFoundException('Payment record not found')
   if (history.shift?.status === 'CLOSED') throw new BadRequestException('SHIFT_CLOSED_PAYMENT_LOCKED')
+  if (history.salePayment.sale.status !== SaleStatus.COMPLETED) throw new BadRequestException('SALE_PAYMENT_LOCKED')
 
-  await prisma.salePaymentHistory.update({
-    where: { id: history.id },
-    data: {
-      ...(data.paymentMethod && { paymentMethod: data.paymentMethod }),
-      ...(data.paymentDate && { paymentDate: new Date(data.paymentDate) }),
-      ...(data.description !== undefined && { description: data.description }),
-      updatedById: userId,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.salePaymentHistory.update({
+      where: { id: history.id },
+      data: {
+        ...(data.paymentMethod && { paymentMethod: data.paymentMethod }),
+        ...(data.paymentDate && { paymentDate: new Date(data.paymentDate) }),
+        ...(data.description !== undefined && { description: data.description }),
+        updatedById: userId,
+      },
+    })
+    await syncSalePaymentEntry(tx, history.id)
   })
 
   const payment = await prisma.salePayment.findUnique({
@@ -1435,6 +1444,7 @@ export const deletePaymentHistory = async (
             id: true,
             paidAmount: true,
             saleId: true,
+            sale: { select: { status: true } },
           },
         },
       },
@@ -1442,6 +1452,8 @@ export const deletePaymentHistory = async (
 
     if (!history) throw new NotFoundException('Payment record not found')
     if (history.shift?.status === 'CLOSED') throw new BadRequestException('SHIFT_CLOSED_PAYMENT_LOCKED')
+
+    if (history.salePayment.sale.status !== SaleStatus.COMPLETED) throw new BadRequestException('SALE_PAYMENT_LOCKED')
 
     const payment = history.salePayment
     const newPaid = Math.max(0, parseFloat(payment.paidAmount.toString()) - parseFloat(history.amount.toString()))

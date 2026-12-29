@@ -325,6 +325,9 @@ model Pharmacy {
   medicalVisits       MedicalVisit[]
   notifications       Notification[]
   cashierShifts       CashierShift[]
+  cashAccounts        CashAccount[]
+  cashCategories      CashCategory[]
+  cashEntries         CashEntry[]
   auditLogs           AuditLog[]
 
   @@map("mst_pharmacies")
@@ -586,6 +589,9 @@ model User {
   cashierShifts       CashierShift[]      @relation("CashierShiftCashier")
   cashierShiftsClosed CashierShift[]      @relation("CashierShiftClosedBy")
   shiftCashMovements  ShiftCashMovement[] @relation("ShiftCashMovementCreatedBy")
+  cashEntriesCreated  CashEntry[]         @relation("CashEntryCreatedBy")
+  cashEntriesReviewed CashEntry[]         @relation("CashEntryReviewedBy")
+  cashEntriesVoided   CashEntry[]         @relation("CashEntryVoidedBy")
 
   // ── Audit log ─────────────────────────────────────────
   auditLogs AuditLog[] @relation("AuditLogActor")
@@ -1195,6 +1201,8 @@ model InvoicePaymentHistory {
   createdByUser  User?          @relation("InvoicePaymentHistoryCreatedBy", fields: [createdById], references: [id])
   updatedByUser  User?          @relation("InvoicePaymentHistoryUpdatedBy", fields: [updatedById], references: [id])
 
+  cashEntry CashEntry?
+
   @@index([invoicePaymentId])
   @@map("trx_invoice_payment_history")
 }
@@ -1488,6 +1496,7 @@ model Sale {
   reservations          StockReservation[]
   shift                 CashierShift?      @relation("SaleShift", fields: [shiftId], references: [id])
   refundShift           CashierShift?      @relation("SaleRefundShift", fields: [refundShiftId], references: [id])
+  refundCashEntries     CashEntry[]
 
   @@index([pharmacyId, soldAt])
   @@index([pharmacyId, status])
@@ -1570,6 +1579,8 @@ model SalePaymentHistory {
   shift         CashierShift? @relation(fields: [shiftId], references: [id])
   createdByUser User?         @relation("SalePaymentHistoryCreatedBy", fields: [createdById], references: [id])
   updatedByUser User?         @relation("SalePaymentHistoryUpdatedBy", fields: [updatedById], references: [id])
+
+  cashEntry     CashEntry?
 
   @@index([salePaymentId])
   @@index([shiftId])
@@ -1877,6 +1888,8 @@ enum NotificationType {
   OVERDUE_PAYABLES
   OVERDUE_RECEIVABLES
   LICENSE_EXPIRING
+  CASH_EXPENSE_DUE
+  CASH_REVIEW_PENDING
 }
 
 enum NotificationSeverity {
@@ -1956,6 +1969,8 @@ model CashierShift {
   cashIn       Decimal?    @map("cash_in") @db.Decimal(12, 2)
   cashOut      Decimal?    @map("cash_out") @db.Decimal(12, 2)
   saleCount    Int?        @map("sale_count")
+  /// The cash account the drawer's money belongs to.
+  cashAccountId Int?       @map("cash_account_id")
   createdAt    DateTime    @default(now()) @map("created_at")
   updatedAt    DateTime    @updatedAt @map("updated_at")
 
@@ -1966,6 +1981,8 @@ model CashierShift {
   sales         Sale[]               @relation("SaleShift")
   refundedSales Sale[]               @relation("SaleRefundShift")
   payments      SalePaymentHistory[]
+  cashAccount   CashAccount?         @relation(fields: [cashAccountId], references: [id])
+  cashEntries   CashEntry[]
 
   // One open shift per cashier per pharmacy: partial unique index in the migration.
   @@index([pharmacyId, openedAt])
@@ -1989,6 +2006,141 @@ model ShiftCashMovement {
 
   @@index([shiftId])
   @@map("trx_shift_cash_movements")
+}
+
+// ── Cash book ─────────────────────────────────────────────────────────────────
+// Where the money is kept (accounts) and every amount going in or out. Sales,
+// refunds and invoice payments write their entry in the same transaction;
+// other income and expenses are typed in. The till of an open shift is part of
+// its cash account, not a separate place.
+
+enum CashAccountKind {
+  CASH
+  NON_CASH
+}
+
+enum CashEntryType {
+  IN
+  OUT
+}
+
+enum CashEntrySource {
+  SALE
+  DEBT_PAYMENT
+  REFUND
+  INVOICE
+  MANUAL
+  TRANSFER
+  SHIFT_DIFFERENCE
+  REPAYMENT
+}
+
+enum CashEntryStatus {
+  PENDING
+  APPROVED
+  /// Refused by the reviewer: the money is out and has to be paid back.
+  REJECTED
+  REPAID
+  /// Entered by mistake: the money never moved.
+  VOID
+}
+
+model CashAccount {
+  id             Int             @id @default(autoincrement())
+  uuid           String          @unique @default(uuid())
+  pharmacyId     Int             @map("pharmacy_id")
+  name           String
+  kind           CashAccountKind
+  /// Takes the payments of its kind (cash / non-cash). One per kind: partial unique index in the migration.
+  isDefault      Boolean         @default(false) @map("is_default")
+  isActive       Boolean         @default(true) @map("is_active")
+  openingBalance Decimal         @default(0) @map("opening_balance") @db.Decimal(14, 2)
+  /// When the opening balance was counted; null until someone fills it in.
+  openingAt      DateTime?       @map("opening_at")
+  /// Start of that day: entries dated earlier are already in the opening balance.
+  countFrom      DateTime?       @map("count_from")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  pharmacy Pharmacy       @relation(fields: [pharmacyId], references: [id])
+  entries  CashEntry[]
+  shifts   CashierShift[]
+
+  @@unique([pharmacyId, name])
+  @@map("mst_cash_accounts")
+}
+
+model CashCategory {
+  id          Int           @id @default(autoincrement())
+  uuid        String        @unique @default(uuid())
+  pharmacyId  Int           @map("pharmacy_id")
+  name        String
+  type        CashEntryType
+  /// Day of the month (1-31) from which a missing entry raises a reminder.
+  reminderDay Int?          @map("reminder_day")
+  isActive    Boolean       @default(true) @map("is_active")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  pharmacy Pharmacy    @relation(fields: [pharmacyId], references: [id])
+  entries  CashEntry[]
+
+  @@unique([pharmacyId, type, name])
+  @@map("mst_cash_categories")
+}
+
+model CashEntry {
+  id                      Int             @id @default(autoincrement())
+  uuid                    String          @unique @default(uuid())
+  pharmacyId              Int             @map("pharmacy_id")
+  accountId               Int             @map("account_id")
+  type                    CashEntryType
+  source                  CashEntrySource
+  status                  CashEntryStatus @default(APPROVED)
+  amount                  Decimal         @db.Decimal(14, 2)
+  occurredAt              DateTime        @map("occurred_at")
+  note                    String?
+  categoryId              Int?            @map("category_id")
+  /// Set when the money went through the till of this shift.
+  shiftId                 Int?            @map("shift_id")
+  /// False when the money was already in the account's opening balance.
+  counted                 Boolean         @default(true)
+  salePaymentHistoryId    Int?            @unique @map("sale_payment_history_id")
+  invoicePaymentHistoryId Int?            @unique @map("invoice_payment_history_id")
+  refundedSaleId          Int?            @map("refunded_sale_id")
+  repaymentOfId           Int?            @unique @map("repayment_of_id")
+  /// Shared by the two halves of a transfer.
+  transferUuid            String?         @map("transfer_uuid")
+  reviewedById            Int?            @map("reviewed_by_id")
+  reviewedAt              DateTime?       @map("reviewed_at")
+  reviewNote              String?         @map("review_note")
+  voidedById              Int?            @map("voided_by_id")
+  voidedAt                DateTime?       @map("voided_at")
+  voidReason              String?         @map("void_reason")
+  createdById             Int?            @map("created_by_id")
+  createdAt               DateTime        @default(now()) @map("created_at")
+  updatedAt               DateTime        @updatedAt @map("updated_at")
+
+  pharmacy              Pharmacy               @relation(fields: [pharmacyId], references: [id])
+  account               CashAccount            @relation(fields: [accountId], references: [id])
+  category              CashCategory?          @relation(fields: [categoryId], references: [id])
+  shift                 CashierShift?          @relation(fields: [shiftId], references: [id])
+  // Deleting a payment takes its entry with it.
+  salePaymentHistory    SalePaymentHistory?    @relation(fields: [salePaymentHistoryId], references: [id], onDelete: Cascade)
+  invoicePaymentHistory InvoicePaymentHistory? @relation(fields: [invoicePaymentHistoryId], references: [id], onDelete: Cascade)
+  refundedSale          Sale?                  @relation(fields: [refundedSaleId], references: [id])
+  repaymentOf           CashEntry?             @relation("CashEntryRepayment", fields: [repaymentOfId], references: [id])
+  repayment             CashEntry?             @relation("CashEntryRepayment")
+  createdByUser         User?                  @relation("CashEntryCreatedBy", fields: [createdById], references: [id])
+  reviewedByUser        User?                  @relation("CashEntryReviewedBy", fields: [reviewedById], references: [id])
+  voidedByUser          User?                  @relation("CashEntryVoidedBy", fields: [voidedById], references: [id])
+
+  @@index([pharmacyId, occurredAt])
+  @@index([accountId, occurredAt])
+  @@index([categoryId])
+  @@index([shiftId])
+  @@index([refundedSaleId])
+  @@map("trx_cash_entries")
 }
 
 // ── Audit log ─────────────────────────────────────────────────────────────────

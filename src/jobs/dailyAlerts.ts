@@ -10,6 +10,7 @@ import { DateTime } from 'luxon'
 import { prisma } from '@config/db'
 import { PERMISSIONS } from '@constants/permissions'
 import { DEFAULT_BUSINESS_PARAMS } from '@constants/defaultCatalog'
+import { Alert, collectCashAlerts, saveAlerts } from '@utils/cashAlerts'
 import { JobContext, JobResult } from './types'
 
 const DAY_MS = 86_400_000
@@ -22,15 +23,6 @@ const defaultDays = (key: string): number => Number(DEFAULT_BUSINESS_PARAMS.find
 interface AlertWindows {
   expiryDays: number
   licenseDays: number
-}
-
-interface Alert {
-  type: NotificationType
-  severity: NotificationSeverity
-  count: number
-  permission: string
-  link: string
-  data?: Prisma.InputJsonValue
 }
 
 const toNum = (d: Prisma.Decimal): number => Number(d.toString())
@@ -144,30 +136,16 @@ export async function dailyAlerts({ now, timezone }: JobContext): Promise<JobRes
 
   let affected = 0
   for (const { id: pharmacyId } of pharmacies) {
-    const alerts = await collectAlerts(pharmacyId, now, {
-      expiryDays: windowOf(pharmacyId, EXPIRY_PARAM),
-      licenseDays: windowOf(pharmacyId, LICENSE_PARAM),
-    })
-    for (const alert of alerts) {
-      const dedupeKey = `${alert.type}:${dateKey}`
-      if (alert.count === 0) {
-        await prisma.notification.deleteMany({ where: { pharmacyId, dedupeKey } })
-        continue
-      }
-      const fields = {
-        severity: alert.severity,
-        count: alert.count,
-        permission: alert.permission,
-        link: alert.link,
-        data: alert.data ?? Prisma.JsonNull,
-      }
-      await prisma.notification.upsert({
-        where: { pharmacyId_dedupeKey: { pharmacyId, dedupeKey } },
-        create: { pharmacyId, type: alert.type, dedupeKey, ...fields },
-        update: fields,
-      })
-      affected++
-    }
+    const alerts = (
+      await Promise.all([
+        collectAlerts(pharmacyId, now, {
+          expiryDays: windowOf(pharmacyId, EXPIRY_PARAM),
+          licenseDays: windowOf(pharmacyId, LICENSE_PARAM),
+        }),
+        collectCashAlerts(pharmacyId, now, timezone),
+      ])
+    ).flat()
+    affected += await saveAlerts(pharmacyId, dateKey, alerts)
   }
 
   return { affected, details: { pharmacies: pharmacies.length, dateKey } }

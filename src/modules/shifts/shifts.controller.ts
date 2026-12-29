@@ -7,7 +7,6 @@ import { sendCreated, sendPaginated, sendSuccess } from '@utils/responseHelper'
 import * as ShiftService from './shifts.service'
 import { ShiftQueryInput } from './shifts.validation'
 import {
-  CashMovementRequest,
   CloseShiftRequest,
   GetShiftRequest,
   GetShiftsRequest,
@@ -51,15 +50,6 @@ export const getShift = async (req: GetShiftRequest, res: Response, next: NextFu
 export const openShift = async (req: OpenShiftRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     sendCreated(res, MESSAGE_CODES.SHIFT_OPENED, await ShiftService.openShift(req.user!.pharmacyId!, viewerOf(req), req.body))
-  } catch (err) {
-    next(err)
-  }
-}
-
-export const addCashMovement = async (req: CashMovementRequest, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const shift = await ShiftService.addCashMovement(parseUuid(req.params.shift_uuid), req.user!.pharmacyId!, viewerOf(req), req.body)
-    sendCreated(res, MESSAGE_CODES.SHIFT_CASH_MOVEMENT_ADDED, shift)
   } catch (err) {
     next(err)
   }

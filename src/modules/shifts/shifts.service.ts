@@ -1,8 +1,9 @@
-import { PaymentMethod, Prisma, ShiftStatus } from '@prisma/client'
+import { CashAccountKind, CashEntrySource, CashEntryStatus, CashEntryType, PaymentMethod, Prisma, ShiftStatus } from '@prisma/client'
 import { Decimal, PrismaClientKnownRequestError } from '@prisma/client/runtime/library'
 import { DateTime } from 'luxon'
 import { prisma } from '@config/db'
 import { audit } from '@utils/audit'
+import { defaultAccount, recordShiftDifference } from '@utils/cashBook'
 import { BadRequestException } from '@exceptions/BadRequestException'
 import { ConflictException } from '@exceptions/ConflictException'
 import { ForbiddenException } from '@exceptions/ForbiddenException'
@@ -13,11 +14,12 @@ import { generateDocNumber, getTimezone, withDocNumberRetry } from '@utils/gener
 import {
   CurrentShiftResponse,
   ShiftDetailResponse,
+  ShiftExpense,
   ShiftResponse,
   ShiftSummary,
   ShiftViewer,
 } from './shifts.interface'
-import { CashMovementInput, CloseShiftInput, OpenShiftInput, ShiftQueryInput } from './shifts.validation'
+import { CloseShiftInput, OpenShiftInput, ShiftQueryInput } from './shifts.validation'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
@@ -61,16 +63,31 @@ interface SummaryDecimals {
   expectedCash: Decimal
 }
 
+/** Expenses paid from this shift's till. */
+const tillExpenses = (shiftId: number): Prisma.CashEntryWhereInput => ({
+  shiftId,
+  source: CashEntrySource.MANUAL,
+  type: CashEntryType.OUT,
+  status: { not: CashEntryStatus.VOID },
+})
+
+/** Holds the shift until the transaction ends, so an expense and the close can't cross. */
+export const lockShift = async (tx: Prisma.TransactionClient, shiftId: number): Promise<void> => {
+  await tx.$queryRaw`SELECT id FROM trx_cashier_shifts WHERE id = ${shiftId} FOR UPDATE`
+}
+
 /** The shift's money, worked out from its payments, refunds and cash movements. */
-const computeSummary = async (db: Db, shiftId: number, openingCash: Decimal): Promise<SummaryDecimals> => {
-  const [byMethod, refunds, movements, saleCount] = await Promise.all([
+export const computeSummary = async (db: Db, shiftId: number, openingCash: Decimal): Promise<SummaryDecimals> => {
+  const [byMethod, refunds, movements, expenses, saleCount] = await Promise.all([
     db.salePaymentHistory.groupBy({ by: ['paymentMethod'], where: { shiftId }, _sum: { amount: true } }),
     // A refund pays back the cash the sale took, whichever shift took it.
     db.salePaymentHistory.aggregate({
       where: { paymentMethod: PaymentMethod.CASH, salePayment: { sale: { refundShiftId: shiftId } } },
       _sum: { amount: true },
     }),
+    // Cash put in or taken out by older versions, before the expenses menu.
     db.shiftCashMovement.groupBy({ by: ['type'], where: { shiftId }, _sum: { amount: true } }),
+    db.cashEntry.aggregate({ where: tillExpenses(shiftId), _sum: { amount: true } }),
     db.sale.count({ where: { shiftId, deletedAt: null } }),
   ])
 
@@ -81,7 +98,7 @@ const computeSummary = async (db: Db, shiftId: number, openingCash: Decimal): Pr
     .reduce((acc, r) => acc.add(r._sum.amount ?? ZERO), ZERO)
   const cashRefunds = refunds._sum.amount ?? ZERO
   const cashIn = movements.find((m) => m.type === 'IN')?._sum.amount ?? ZERO
-  const cashOut = movements.find((m) => m.type === 'OUT')?._sum.amount ?? ZERO
+  const cashOut = (movements.find((m) => m.type === 'OUT')?._sum.amount ?? ZERO).add(expenses._sum.amount ?? ZERO)
   const expectedCash = openingCash.add(cashSales).sub(cashRefunds).add(cashIn).sub(cashOut)
 
   return { saleCount, cashSales, nonCashSales, cashRefunds, cashIn, cashOut, expectedCash }
@@ -171,6 +188,7 @@ export const openShift = async (pharmacyId: number, viewer: ShiftViewer, data: O
             shiftNumber,
             openingCash: new Decimal(data.openingCash.toFixed(2)),
             openingNote: data.note || null,
+            cashAccountId: (await defaultAccount(tx, pharmacyId, CashAccountKind.CASH)).id,
           },
           select: shiftSelect,
         })
@@ -186,37 +204,6 @@ export const openShift = async (pharmacyId: number, viewer: ShiftViewer, data: O
   }
 }
 
-export const addCashMovement = async (
-  uuid: string,
-  pharmacyId: number,
-  viewer: ShiftViewer,
-  data: CashMovementInput
-): Promise<ShiftDetailResponse> => {
-  await prisma.$transaction(async (tx) => {
-    const row = await loadShift(tx, uuid, pharmacyId, viewer)
-    // Only the cashier at the drawer records cash going in or out of it.
-    if (row.userId !== viewer.userId) throw new ForbiddenException('SHIFT_NOT_YOURS')
-    if (row.status !== ShiftStatus.OPEN) throw new BadRequestException('SHIFT_ALREADY_CLOSED')
-    const amount = new Decimal(data.amount.toFixed(2))
-    if (data.type === 'OUT') {
-      const { expectedCash } = await computeSummary(tx, row.id, row.openingCash)
-      if (amount.gt(expectedCash)) throw new BadRequestException('SHIFT_CASH_OUT_EXCEEDS')
-    }
-    await tx.shiftCashMovement.create({
-      data: { shiftId: row.id, type: data.type, amount, note: data.note, createdById: viewer.userId },
-    })
-    await audit(tx, {
-      action: data.type === 'IN' ? 'shifts.cash_in' : 'shifts.cash_out',
-      entityType: 'shift',
-      entityUuid: row.uuid,
-      entityLabel: row.shiftNumber,
-      pharmacyId,
-      metadata: { amount: data.amount, note: data.note },
-    })
-  })
-  return getShift(uuid, pharmacyId, viewer)
-}
-
 export const closeShift = async (
   uuid: string,
   pharmacyId: number,
@@ -227,6 +214,7 @@ export const closeShift = async (
   await prisma.$transaction(async (tx) => {
     const row = await loadShift(tx, uuid, pharmacyId, viewer)
     if (row.status !== ShiftStatus.OPEN) throw new BadRequestException('SHIFT_ALREADY_CLOSED')
+    await lockShift(tx, row.id)
 
     const summary = await computeSummary(tx, row.id, row.openingCash)
     const countedCash = new Decimal(data.countedCash.toFixed(2))
@@ -256,6 +244,7 @@ export const closeShift = async (
       },
     })
     if (closed.count === 0) throw new BadRequestException('SHIFT_ALREADY_CLOSED')
+    await recordShiftDifference(tx, { pharmacyId, shiftId: row.id, difference, note, userId: viewer.userId })
     await audit(tx, {
       action: 'shifts.close',
       entityType: 'shift',
@@ -274,16 +263,54 @@ export const closeShift = async (
   return getShift(uuid, pharmacyId, viewer)
 }
 
+const shiftExpenseSelect = {
+  uuid: true,
+  amount: true,
+  note: true,
+  status: true,
+  createdAt: true,
+  category: { select: { name: true } },
+  account: { select: { name: true } },
+  createdByUser: { select: { name: true } },
+} satisfies Prisma.CashEntrySelect
+
+const formatShiftExpense = (e: Prisma.CashEntryGetPayload<{ select: typeof shiftExpenseSelect }>): ShiftExpense => ({
+  uuid: e.uuid,
+  amount: num(e.amount),
+  note: e.note,
+  status: e.status,
+  category: e.category?.name ?? null,
+  account: e.account.name,
+  createdAt: e.createdAt,
+  createdBy: e.createdByUser?.name ?? null,
+})
+
 export const getShift = async (uuid: string, pharmacyId: number, viewer: ShiftViewer): Promise<ShiftDetailResponse> => {
   const settings = await getShiftSettings(pharmacyId)
   const row = await loadShift(prisma, uuid, pharmacyId, viewer)
-  const [base, movements, sales] = await Promise.all([
+  const [base, movements, expenses, otherExpenses, sales] = await Promise.all([
     formatShift(prisma, row, viewer, settings),
     prisma.shiftCashMovement.findMany({
       where: { shiftId: row.id },
       orderBy: { createdAt: 'asc' },
       select: { uuid: true, type: true, amount: true, note: true, createdAt: true, createdByUser: { select: { name: true } } },
     }),
+    prisma.cashEntry.findMany({ where: tillExpenses(row.id), orderBy: { createdAt: 'asc' }, select: shiftExpenseSelect }),
+    // For managers, as information only: paid from elsewhere while this shift was open.
+    viewer.canManage
+      ? prisma.cashEntry.findMany({
+          where: {
+            pharmacyId,
+            shiftId: null,
+            source: CashEntrySource.MANUAL,
+            type: CashEntryType.OUT,
+            status: { not: CashEntryStatus.VOID },
+            createdAt: { gte: row.openedAt, ...(row.closedAt && { lte: row.closedAt }) },
+          },
+          orderBy: { createdAt: 'asc' },
+          select: shiftExpenseSelect,
+        })
+      : [],
     prisma.sale.findMany({
       where: { OR: [{ shiftId: row.id }, { refundShiftId: row.id }], deletedAt: null },
       orderBy: { soldAt: 'asc' },
@@ -301,6 +328,8 @@ export const getShift = async (uuid: string, pharmacyId: number, viewer: ShiftVi
       createdAt: m.createdAt,
       createdBy: m.createdByUser?.name ?? null,
     })),
+    expenses: expenses.map(formatShiftExpense),
+    otherExpenses: otherExpenses.map(formatShiftExpense),
     // With a blind close the cashier still sees which sales they made, not the takings.
     sales: sales.map((s) => ({
       uuid: s.uuid,

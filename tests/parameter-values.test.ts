@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { PharmacyFixture, as, createPharmacy } from './helpers'
+import { NEW_PASSWORD, PharmacyFixture, addStaff, as, createPharmacy, enter } from './helpers'
 
 interface Param {
   uuid: string
@@ -42,5 +42,18 @@ describe('parameter values', () => {
     const param = await find('system', 'DEFAULT_TIMEZONE')
     const res = await as(f.adminToken).put(`/api/system-parameters/${param.uuid}`, { value: param.value })
     expect(res.status).toBe(200)
+  })
+
+  it('gives a cashier the figures the till needs (PPN, discount limit), but not the other settings', async () => {
+    await addStaff(f, 'HEAD_PHARMACIST')
+    const cashier = await enter((await addStaff(f, 'CASHIER')).email, NEW_PASSWORD, f.pharmacyUuid)
+    expect((await as(cashier).get('/api/business-parameters')).status).toBe(403)
+    const pos = await as(cashier).get('/api/business-parameters/pos')
+    expect(pos.status).toBe(200)
+    expect(Object.fromEntries(pos.body.data.map((p: Param) => [p.key, p.value]))).toEqual({
+      PPN_PERCENTAGE_SELL: '11',
+      MAX_DISCOUNT_PERCENTAGE: '30',
+      RESTRICTED_SALE_LIMIT: '10',
+    })
   })
 })

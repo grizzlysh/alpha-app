@@ -149,6 +149,11 @@ export const PERMISSIONS = {
   SHIFTS_READ: 'shifts.read',
   SHIFTS_MANAGE: 'shifts.manage',
 
+  // cash book
+  CASH_READ: 'cash.read',
+  CASH_MANAGE: 'cash.manage',
+  EXPENSES_CREATE: 'expenses.create',
+
   // audit log
   AUDIT_LOGS_READ: 'audit_logs.read',
 

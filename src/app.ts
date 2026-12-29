@@ -43,6 +43,7 @@ import dataTransferRoutes from '@modules/data-transfer/data-transfer.routes'
 import notificationRoutes from '@modules/notifications/notifications.routes'
 import jobRoutes from '@modules/jobs/jobs.routes'
 import shiftRoutes from '@modules/shifts/shifts.routes'
+import cashRoutes from '@modules/cash/cash.routes'
 import auditLogRoutes from '@modules/audit-logs/audit-logs.routes'
 import { auditContext } from '@utils/audit'
 
@@ -108,6 +109,7 @@ app.use('/api/stock-returns', stockReturnRoutes)
 app.use('/api/stock-disposals', stockDisposalRoutes)
 app.use('/api/sales', salesRoutes)
 app.use('/api/shifts', shiftRoutes)
+app.use('/api/cash', cashRoutes)
 app.use('/api/audit-logs', auditLogRoutes)
 app.use('/api/stock-movements', stockMovementRoutes)
 app.use('/api/reports', reportRoutes)

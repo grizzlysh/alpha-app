@@ -1,4 +1,5 @@
-import { PaymentMethod, PaymentStatus } from '@prisma/client'
+import { PaymentStatus } from '@prisma/client'
+import { moneyMethod } from '@utils/moneyMethod'
 import { z } from 'zod'
 
 export const createInvoiceDetailSchema = z.object({
@@ -50,13 +51,16 @@ export const invoiceQuerySchema = z.object({
 
 export const addPaymentSchema = z.object({
   amount: z.number().positive({ message: 'Amount must be positive' }),
-  paymentMethod: z.enum(PaymentMethod),
+  paymentMethod: moneyMethod,
+  // The cash account it is paid from; omitted = the default one for the method.
+  accountUuid: z.string().uuid().optional(),
   paymentDate: z.string().trim().min(1, { message: 'Payment date is required' }),
   description: z.string().trim().optional(),
 })
 
 export const updatePaymentHistorySchema = z.object({
-  paymentMethod: z.enum(PaymentMethod).optional(),
+  paymentMethod: moneyMethod.optional(),
+  accountUuid: z.string().uuid().optional(),
   paymentDate: z.string().trim().min(1).optional(),
   description: z.string().trim().optional(),
 })

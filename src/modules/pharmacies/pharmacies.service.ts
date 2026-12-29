@@ -15,6 +15,7 @@ import {
 import { PharmacyResponse, PharmacyDdlItem, BusinessLicenseItem, PharmacyCreateResult, PharmacySetupStatus } from './pharmacies.interface'
 import { BadRequestException } from '@exceptions/BadRequestException'
 import { generateTemporaryPassword } from '@utils/tempPassword'
+import { ensureCashDefaults } from '@utils/cashBook'
 import { ensureBusinessParams, ensureWalkInCustomer, seedDefaultClassifications } from '@utils/pharmacyDefaults'
 import { copyCatalog } from '@modules/catalog/catalog.service'
 import { NotFoundException } from '@exceptions/NotFoundException'
@@ -302,6 +303,7 @@ export const createPharmacy = async (
           await ensureBusinessParams(tx, created.id, userId, { RECEIPT_HEADER: data.name, ...careModeOverride })
         }
         await ensureWalkInCustomer(tx, created.id, userId)
+        await ensureCashDefaults(tx, created.id)
 
         const pharmacy = await tx.pharmacy.findFirstOrThrow({ where: { id: created.id }, select: pharmacySelect })
         return { pharmacy: formatResponse(pharmacy), owner, copied }
