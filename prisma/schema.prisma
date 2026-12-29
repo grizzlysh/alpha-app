@@ -2078,6 +2078,8 @@ model CashCategory {
   type        CashEntryType
   /// Day of the month (1-31) from which a missing entry raises a reminder.
   reminderDay Int?          @map("reminder_day")
+  /// Only for people with cash.manage; other staff don't see it.
+  managerOnly Boolean       @default(false) @map("manager_only")
   isActive    Boolean       @default(true) @map("is_active")
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")

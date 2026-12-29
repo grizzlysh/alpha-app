@@ -26,7 +26,7 @@ export interface CashAccountResponse extends CashAccountOption {
 
 export interface CashSourcesResponse {
   accounts: CashAccountOption[]
-  /** Tills this user can take an expense from. */
+  /** Tills this user can record income or an expense for. */
   tills: { shiftUuid: string; cashier: string; isMine: boolean }[]
   shiftEnabled: boolean
 }
@@ -36,6 +36,8 @@ export interface CashCategoryResponse {
   name: string
   type: CashEntryType
   reminderDay: number | null
+  /** Hidden from staff without cash.manage. */
+  managerOnly: boolean
   isActive: boolean
 }
 

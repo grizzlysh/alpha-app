@@ -69,6 +69,8 @@ export interface ShiftExpense {
 export interface ShiftDetailResponse extends ShiftResponse {
   /** Cash in and out recorded by older versions. */
   cashMovements: ShiftCashMovementResponse[]
+  /** Other income put into this till. */
+  incomes: ShiftExpense[]
   /** Paid from this till. */
   expenses: ShiftExpense[]
   /** Paid from elsewhere meanwhile (managers only); not part of the till's figures. */

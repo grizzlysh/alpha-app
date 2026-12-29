@@ -53,7 +53,7 @@ export const deleteAccount = handle(async (req, res, pharmacyId) => {
 })
 
 export const getCategories = handle(async (req, res, pharmacyId) => {
-  sendSuccess(res, MESSAGE_CODES.CASH_FETCHED, await CashService.getCategories(pharmacyId, req.query.type as CashEntryType | undefined))
+  sendSuccess(res, MESSAGE_CODES.CASH_FETCHED, await CashService.getCategories(pharmacyId, viewerOf(req), req.query.type as CashEntryType | undefined))
 })
 export const createCategory = handle(async (req, res, pharmacyId) => {
   sendCreated(res, MESSAGE_CODES.CASH_SAVED, await CashService.createCategory(pharmacyId, req.body))

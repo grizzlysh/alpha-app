@@ -37,7 +37,7 @@ export const saveAlerts = async (pharmacyId: number, dateKey: string, alerts: Al
   return active.length
 }
 
-/** Regular expenses not recorded yet this month (from their reminder day on), and expenses awaiting review. */
+/** Regular expenses not recorded yet this month (from their reminder day on), and staff entries awaiting review. */
 export const collectCashAlerts = async (pharmacyId: number, now: Date, timezone: string): Promise<Alert[]> => {
   const today = DateTime.fromJSDate(now).setZone(timezone)
   const month = { gte: today.startOf('month').toJSDate(), lte: today.endOf('month').toJSDate() }
@@ -55,23 +55,24 @@ export const collectCashAlerts = async (pharmacyId: number, now: Date, timezone:
       orderBy: { name: 'asc' },
       select: { name: true },
     }),
-    prisma.cashEntry.count({ where: { pharmacyId, status: CashEntryStatus.PENDING } }),
+    prisma.cashEntry.groupBy({ by: ['type'], where: { pharmacyId, status: CashEntryStatus.PENDING }, _count: { _all: true } }),
   ])
+  const reviewTab = pending.some((p) => p.type === CashEntryType.OUT) ? 'expenses' : 'income'
   return [
     {
       type: NotificationType.CASH_EXPENSE_DUE,
       severity: NotificationSeverity.WARNING,
       count: due.length,
       permission: PERMISSIONS.CASH_MANAGE,
-      link: '/expenses',
+      link: '/cash?tab=expenses',
       data: { names: due.map((c) => c.name).join(', ') },
     },
     {
       type: NotificationType.CASH_REVIEW_PENDING,
       severity: NotificationSeverity.INFO,
-      count: pending,
+      count: pending.reduce((sum, p) => sum + p._count._all, 0),
       permission: PERMISSIONS.CASH_MANAGE,
-      link: '/expenses',
+      link: `/cash?tab=${reviewTab}&status=PENDING`,
     },
   ]
 }

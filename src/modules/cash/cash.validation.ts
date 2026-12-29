@@ -22,8 +22,8 @@ export const updateAccountSchema = z.object({
 export const openingBalanceSchema = z.object({ openingBalance: z.coerce.number().min(0).max(MAX) })
 
 const reminderDay = z.number().int().min(1).max(31).nullable().optional()
-export const createCategorySchema = z.object({ name, type: z.enum(CashEntryType), reminderDay })
-export const updateCategorySchema = z.object({ name: name.optional(), isActive: z.boolean().optional(), reminderDay })
+export const createCategorySchema = z.object({ name, type: z.enum(CashEntryType), reminderDay, managerOnly: z.boolean().optional() })
+export const updateCategorySchema = z.object({ name: name.optional(), isActive: z.boolean().optional(), reminderDay, managerOnly: z.boolean().optional() })
 export const categoryQuerySchema = z.object({ type: z.enum(CashEntryType).optional() })
 
 export const createEntrySchema = z.object({

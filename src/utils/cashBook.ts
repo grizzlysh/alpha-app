@@ -10,6 +10,8 @@ const DEFAULT_ACCOUNTS = [
   { name: 'Brankas', kind: CashAccountKind.CASH },
   { name: 'Bank', kind: CashAccountKind.NON_CASH },
 ]
+/** Money from the owners: recorded by managers only, unless the pharmacy changes it. */
+const MANAGER_ONLY = ['Modal', 'Investasi']
 const DEFAULT_CATEGORIES: { type: CashEntryType; names: string[] }[] = [
   { type: CashEntryType.IN, names: ['Modal', 'Investasi', 'Hibah', 'Lain-lain'] },
   { type: CashEntryType.OUT, names: ['Listrik', 'Air', 'Telepon & Internet', 'Gaji', 'Sewa', 'Lain-lain'] },
@@ -26,7 +28,7 @@ export const ensureCashDefaults = async (tx: Tx, pharmacyId: number): Promise<vo
   }
   if (categories === 0) {
     await tx.cashCategory.createMany({
-      data: DEFAULT_CATEGORIES.flatMap(({ type, names }) => names.map((name) => ({ pharmacyId, type, name }))),
+      data: DEFAULT_CATEGORIES.flatMap(({ type, names }) => names.map((name) => ({ pharmacyId, type, name, managerOnly: type === CashEntryType.IN && MANAGER_ONLY.includes(name) }))),
       skipDuplicates: true,
     })
   }
