@@ -299,6 +299,9 @@ const entrySelect = {
   salePaymentHistory: { select: { salePayment: { select: { sale: { select: { saleNumber: true } } } } } },
   invoicePaymentHistory: { select: { invoicePayment: { select: { invoice: { select: { invoiceNumber: true } } } } } },
   refundedSale: { select: { saleNumber: true } },
+  receivablePayment: { select: { receivable: { select: { customer: { select: { name: true } } } } } },
+  payablePayment: { select: { payable: { select: { lender: true } } } },
+  payable: { select: { lender: true } },
   createdByUser: { select: { name: true } },
   reviewedByUser: { select: { name: true } },
 } satisfies Prisma.CashEntrySelect
@@ -332,6 +335,9 @@ const formatEntry = (e: EntryRow, viewer: CashViewer): CashEntryResponse => ({
     e.salePaymentHistory?.salePayment.sale.saleNumber ??
     e.invoicePaymentHistory?.invoicePayment.invoice.invoiceNumber ??
     e.refundedSale?.saleNumber ??
+    e.receivablePayment?.receivable.customer.name ??
+    e.payablePayment?.payable.lender ??
+    e.payable?.lender ??
     null,
   counted: e.counted,
   canVoid: isVoidable(e, viewer),
@@ -366,6 +372,9 @@ export const getEntries = async (
         { salePaymentHistory: { salePayment: { sale: { saleNumber: contains } } } },
         { invoicePaymentHistory: { invoicePayment: { invoice: { invoiceNumber: contains } } } },
         { refundedSale: { saleNumber: contains } },
+        { receivablePayment: { receivable: { customer: { name: contains } } } },
+        { payablePayment: { payable: { lender: contains } } },
+        { payable: { lender: contains } },
       ],
     }),
   }
@@ -617,15 +626,29 @@ export const getSummary = async (pharmacyId: number, query: SummaryQueryInput): 
 
 export const getPosition = async (pharmacyId: number): Promise<CashPositionResponse> => {
   const now = new Date()
-  const [accounts, receivables, payables, stock] = await Promise.all([
+  const [accounts, creditSales, oldDebts, payables, debts, stock] = await Promise.all([
     getAccounts(pharmacyId),
     prisma.sale.aggregate({
-      where: { pharmacyId, deletedAt: null, status: SaleStatus.COMPLETED, saleType: SaleType.CREDIT },
-      _sum: { grandTotal: true, paidAmount: true },
+      where: {
+        pharmacyId,
+        deletedAt: null,
+        status: SaleStatus.COMPLETED,
+        saleType: SaleType.CREDIT,
+        payment: { paymentStatus: { not: PaymentStatus.PAID } },
+      },
+      _sum: { grandTotal: true, paidAmount: true, adjustmentAmount: true },
+    }),
+    prisma.receivable.aggregate({
+      where: { pharmacyId, deletedAt: null, paymentStatus: { not: PaymentStatus.PAID } },
+      _sum: { amount: true, paidAmount: true, adjustmentAmount: true },
     }),
     prisma.invoice.aggregate({
       where: { pharmacyId, deletedAt: null, paymentStatus: { not: PaymentStatus.PAID } },
-      _sum: { grandTotal: true, paidAmount: true },
+      _sum: { grandTotal: true, paidAmount: true, adjustmentAmount: true },
+    }),
+    prisma.payable.aggregate({
+      where: { pharmacyId, deletedAt: null, paymentStatus: { not: PaymentStatus.PAID } },
+      _sum: { amount: true, paidAmount: true, adjustmentAmount: true },
     }),
     // What each batch cost on its invoice, with the invoice's own discount and
     // PPN spread over its lines. The stock's base price when that is unknown.
@@ -649,13 +672,15 @@ export const getPosition = async (pharmacyId: number): Promise<CashPositionRespo
     `,
   ])
   const balanceOf = (kind: CashAccountKind): number => accounts.filter((a) => a.kind === kind).reduce((sum, a) => sum + a.balance, 0)
-  const open = (s: { grandTotal: Decimal | null; paidAmount: Decimal | null }): number => num((s.grandTotal ?? ZERO).sub(s.paidAmount ?? ZERO))
+  const open = (total: Decimal | null, s: { paidAmount: Decimal | null; adjustmentAmount: Decimal | null }): number =>
+    num((total ?? ZERO).sub(s.paidAmount ?? ZERO).sub(s.adjustmentAmount ?? ZERO))
   const rupiah = (d: Decimal | null | undefined): number => Math.round(num(d))
   return {
     cash: balanceOf(CashAccountKind.CASH),
     nonCash: balanceOf(CashAccountKind.NON_CASH),
-    receivables: open(receivables._sum),
-    payables: open(payables._sum),
+    receivables: open(creditSales._sum.grandTotal, creditSales._sum) + open(oldDebts._sum.amount, oldDebts._sum),
+    payables: open(payables._sum.grandTotal, payables._sum),
+    debts: open(debts._sum.amount, debts._sum),
     stockValue: rupiah(stock[0]?.sellable),
     expiredStockValue: rupiah(stock[0]?.expired),
   }

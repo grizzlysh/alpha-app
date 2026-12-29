@@ -1,5 +1,6 @@
 import { MedicineNameFormat, NameCase, PatientCareMode } from '@constants/defaultCatalog'
 import { Request } from 'express'
+import { MoneySettings } from '@utils/moneySettings'
 import { PlatformRole, AppRole } from '@prisma/client'
 import { PharmacyItem } from '@interfaces/pharmacy.interface'
 
@@ -92,6 +93,8 @@ export interface CurrentPharmacyData {
   patientCareMode: PatientCareMode
   /** Days ahead a batch counts as expiring soon (EXPIRY_ALERT_DAYS). */
   expiryAlertDays: number
+  /** How money is shown (CURRENCY_*) and how far a payment may miss the bill (PAYMENT_ROUNDING_LIMIT). */
+  money: MoneySettings
 }
 
 export interface LoginResponse {

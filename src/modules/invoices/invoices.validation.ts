@@ -1,3 +1,4 @@
+import { settleAs } from '@utils/settlement'
 import { PaymentStatus } from '@prisma/client'
 import { moneyMethod } from '@utils/moneyMethod'
 import { z } from 'zod'
@@ -50,8 +51,11 @@ export const invoiceQuerySchema = z.object({
 })
 
 export const addPaymentSchema = z.object({
-  amount: z.number().positive({ message: 'Amount must be positive' }),
+  // 0 only together with settleAs: nothing more is paid, the rest is let go.
+  amount: z.number().min(0, { message: 'Amount cannot be negative' }),
   paymentMethod: moneyMethod,
+  // Settle the invoice although the amount differs from what is owed.
+  settleAs,
   // The cash account it is paid from; omitted = the default one for the method.
   accountUuid: z.string().uuid().optional(),
   paymentDate: z.string().trim().min(1, { message: 'Payment date is required' }),

@@ -125,6 +125,91 @@ export const syncSalePaymentEntry = async (tx: Tx, historyId: number): Promise<v
   })
 }
 
+/** Writes the entry of a payment on a debt from before the app. */
+export const syncReceivablePaymentEntry = async (tx: Tx, paymentId: number): Promise<void> => {
+  const p = await tx.receivablePayment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { amount: true, paymentMethod: true, paymentDate: true, createdAt: true, shiftId: true, createdById: true, receivable: { select: { pharmacyId: true } } },
+  })
+  if (p.amount.lte(0)) return
+  const { pharmacyId } = p.receivable
+  const kind = kindOf(p.paymentMethod)
+  const shiftId = kind === CashAccountKind.CASH ? p.shiftId : null
+  const account = shiftId !== null ? await shiftAccount(tx, pharmacyId, shiftId) : await defaultAccount(tx, pharmacyId, kind)
+  const occurredAt = await momentOf(p.paymentDate, p.createdAt)
+  await tx.cashEntry.create({
+    data: {
+      pharmacyId,
+      accountId: account.id,
+      type: CashEntryType.IN,
+      source: CashEntrySource.DEBT_PAYMENT,
+      amount: p.amount,
+      occurredAt,
+      shiftId,
+      counted: isCounted(account, occurredAt, shiftId),
+      receivablePaymentId: paymentId,
+      createdById: p.createdById,
+    },
+  })
+}
+
+/** Writes (or brings up to date) the entry of money received with a debt. */
+export const syncLoanEntry = async (tx: Tx, payableId: number, received?: { amount: Decimal; accountUuid: string }): Promise<void> => {
+  const p = await tx.payable.findUniqueOrThrow({
+    where: { id: payableId },
+    select: { pharmacyId: true, debtDate: true, createdAt: true, createdById: true, receivedEntry: { select: { id: true, account: true } } },
+  })
+  const occurredAt = await momentOf(p.debtDate, p.createdAt)
+  if (p.receivedEntry) {
+    await tx.cashEntry.update({
+      where: { id: p.receivedEntry.id },
+      data: { occurredAt, counted: isCounted(p.receivedEntry.account, occurredAt, null) },
+    })
+    return
+  }
+  if (!received) return
+  const account = await tx.cashAccount.findFirst({ where: { uuid: received.accountUuid, pharmacyId: p.pharmacyId, isActive: true } })
+  if (!account) throw new BadRequestException('CASH_ACCOUNT_NOT_FOUND')
+  await tx.cashEntry.create({
+    data: {
+      pharmacyId: p.pharmacyId,
+      accountId: account.id,
+      type: CashEntryType.IN,
+      source: CashEntrySource.LOAN,
+      amount: received.amount,
+      occurredAt,
+      counted: isCounted(account, occurredAt, null),
+      payableId,
+      createdById: p.createdById,
+    },
+  })
+}
+
+/** Writes the entry of a payment on a debt that is not a supplier invoice. */
+export const syncPayablePaymentEntry = async (tx: Tx, paymentId: number, accountUuid?: string): Promise<void> => {
+  const p = await tx.payablePayment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { amount: true, paymentMethod: true, paymentDate: true, createdAt: true, createdById: true, payable: { select: { pharmacyId: true } } },
+  })
+  if (p.amount.lte(0)) return
+  const { pharmacyId } = p.payable
+  const account = await accountForInvoicePayment(tx, pharmacyId, p.paymentMethod, accountUuid)
+  const occurredAt = await momentOf(p.paymentDate, p.createdAt)
+  await tx.cashEntry.create({
+    data: {
+      pharmacyId,
+      accountId: account.id,
+      type: CashEntryType.OUT,
+      source: CashEntrySource.LOAN_PAYMENT,
+      amount: p.amount,
+      occurredAt,
+      counted: isCounted(account, occurredAt, null),
+      payablePaymentId: paymentId,
+      createdById: p.createdById,
+    },
+  })
+}
+
 /** The chosen account, or the default one for the payment method. */
 export const accountForInvoicePayment = async (
   tx: Tx,
@@ -165,6 +250,7 @@ export const syncInvoicePaymentEntry = async (tx: Tx, historyId: number, account
     })
     return
   }
+  if (h.amount.lte(0)) return
   await tx.cashEntry.create({
     data: {
       ...fields,

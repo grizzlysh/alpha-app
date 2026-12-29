@@ -1,5 +1,6 @@
 import { prisma } from '@config/db'
-import { CustomerType, Prisma, SaleStatus } from '@prisma/client'
+import { CustomerType, PaymentStatus, Prisma, SaleStatus } from '@prisma/client'
+import { BadRequestException } from '@exceptions/BadRequestException'
 import { CreateCustomerInput, UpdateCustomerInput, CustomerQueryInput, PurchaseHistoryQueryInput } from './customers.validation'
 import { CustomerDetailResponse, CustomerDropdownItem, PurchaseHistoryResponse } from './customers.interface'
 import { NotFoundException } from '@exceptions/NotFoundException'
@@ -266,6 +267,10 @@ export const deleteCustomer = async (uuid: string, pharmacyId: number, userId: n
   if (!existing) throw new NotFoundException('Customer not found')
 
   await checkIsWalkIn(uuid, pharmacyId)
+  const debts = await prisma.receivable.count({
+    where: { customerId: existing.id, deletedAt: null, paymentStatus: { not: PaymentStatus.PAID } },
+  })
+  if (debts > 0) throw new BadRequestException('CUSTOMER_HAS_RECEIVABLES')
 
   await prisma.customer.update({
     where: { id: existing.id },

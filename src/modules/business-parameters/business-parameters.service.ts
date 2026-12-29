@@ -1,3 +1,4 @@
+import { MONEY_CHOICES, otherSeparator, ROUNDING_LIMIT_KEY } from '@utils/moneySettings'
 import { PharmacyCategory, Prisma } from '@prisma/client'
 import { prisma } from '@config/db'
 import { audit } from '@utils/audit'
@@ -116,6 +117,11 @@ export const updateBusinessParameter = async (
     throw new BadRequestException('Value must be one of NAME_STRENGTH_SHAPE, NAME_SHAPE_STRENGTH, NAME_STRENGTH')
   }
 
+  if (MONEY_CHOICES[existing.key] && !MONEY_CHOICES[existing.key].includes(data.value)) {
+    throw new BadRequestException(`Value must be one of ${MONEY_CHOICES[existing.key].join(', ')}`)
+  }
+  if (existing.key === ROUNDING_LIMIT_KEY && Number(data.value) < 0) throw new BadRequestException('PAYMENT_LIMIT_NEGATIVE')
+
   return prisma.$transaction(async (tx) => {
     const param = await tx.businessParameter.update({
       where: { id: existing.id },
@@ -145,6 +151,12 @@ export const updateBusinessParameter = async (
         throw new BadRequestException(`This format would give several medicines the same name: ${clashes.slice(0, 3).join(', ')}`)
       }
       await applyNames(tx, planned)
+    }
+
+    // The thousand and decimal separator can never be the same: the other one follows.
+    const other = otherSeparator(existing.key, param.value)
+    if (other) {
+      await tx.businessParameter.updateMany({ where: { pharmacyId, key: other.key }, data: { value: other.value, updatedById: userId } })
     }
 
     if (existing.key === 'MARGIN_PERCENTAGE') {

@@ -63,10 +63,10 @@ interface SummaryDecimals {
   expectedCash: Decimal
 }
 
-/** Income and expenses recorded for this shift's till. */
+/** Income, expenses and payments on old debts recorded for this shift's till. */
 const tillEntries = (shiftId: number): Prisma.CashEntryWhereInput => ({
   shiftId,
-  source: CashEntrySource.MANUAL,
+  OR: [{ source: CashEntrySource.MANUAL }, { receivablePaymentId: { not: null } }],
   status: { not: CashEntryStatus.VOID },
 })
 
@@ -221,7 +221,8 @@ export const closeShift = async (
     const countedCash = new Decimal(data.countedCash.toFixed(2))
     const difference = countedCash.sub(summary.expectedCash)
     const note = data.note?.trim() || null
-    if (difference.abs().gt(settings.differenceTolerance) && !note) {
+    // Less than one rupiah can't be counted, so it needs no explaining.
+    if (difference.abs().gte(1) && difference.abs().gt(settings.differenceTolerance) && !note) {
       throw new BadRequestException('SHIFT_DIFFERENCE_NOTE_REQUIRED')
     }
 
@@ -274,6 +275,7 @@ const shiftExpenseSelect = {
   category: { select: { name: true } },
   account: { select: { name: true } },
   createdByUser: { select: { name: true } },
+  receivablePayment: { select: { receivable: { select: { customer: { select: { name: true } } } } } },
 } satisfies Prisma.CashEntrySelect
 
 const formatShiftExpense = (e: Prisma.CashEntryGetPayload<{ select: typeof shiftExpenseSelect }>): ShiftExpense => ({
@@ -282,6 +284,7 @@ const formatShiftExpense = (e: Prisma.CashEntryGetPayload<{ select: typeof shift
   note: e.note,
   status: e.status,
   category: e.category?.name ?? null,
+  debtor: e.receivablePayment?.receivable.customer.name ?? null,
   account: e.account.name,
   createdAt: e.createdAt,
   createdBy: e.createdByUser?.name ?? null,

@@ -1,6 +1,6 @@
 import { Request } from 'express'
 import { ParamsDictionary } from 'express-serve-static-core'
-import { PaymentMethod, PaymentStatus } from '@prisma/client'
+import { PaymentAdjustmentReason, PaymentMethod, PaymentStatus } from '@prisma/client'
 
 // ── Query/Param/Body Types ────────────────────────────
 
@@ -118,6 +118,9 @@ export type DeletePaymentHistoryRequest = Request<
 export interface InvoicePaymentHistoryResponse {
   uuid: string
   amount: number
+  /** What this payment left unpaid on purpose (+) or paid too much (−). */
+  adjustment: number
+  adjustmentReason: PaymentAdjustmentReason | null
   paymentMethod: PaymentMethod
   paymentDate: Date
   description: string | null
@@ -127,6 +130,7 @@ export interface InvoicePaymentResponse {
   uuid: string
   totalAmount: number
   paidAmount: number
+  adjustmentAmount: number
   paymentStatus: PaymentStatus
   history: InvoicePaymentHistoryResponse[]
 }
@@ -163,6 +167,7 @@ export interface InvoiceResponse {
   ppnAmount: number
   grandTotal: number
   paidAmount: number
+  adjustmentAmount: number
   paymentStatus: PaymentStatus
   description: string | null
   createdAt: Date

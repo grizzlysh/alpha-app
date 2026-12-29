@@ -1,6 +1,7 @@
 import { parseUuid } from '@utils/parseUuid'
 import { Response, NextFunction } from 'express'
-import { SaleStatus } from '@prisma/client'
+import { PlatformRole, SaleStatus } from '@prisma/client'
+import { PERMISSIONS } from '@constants/permissions'
 import * as SaleService from './sales.service'
 import {
   GetSalesRequest,
@@ -180,7 +181,8 @@ export const addPayment = async (
       parseUuid(req.params.sale_uuid),
       req.body as any,
       req.user!.pharmacyId!,
-      req.user!.id
+      req.user!.id,
+      req.user!.platformRole === PlatformRole.PLATFORM_ADMIN || req.user!.permissions.includes(PERMISSIONS.CASH_MANAGE)
     )
 
     sendSuccess(res, MESSAGE_CODES.SALE_PAYMENT_ADDED, sale)

@@ -1,6 +1,7 @@
 import { PaymentStatus, PurchaseOrderStatus } from '@prisma/client'
 import { prisma } from '@config/db'
 import { syncInvoicePaymentEntry } from '@utils/cashBook'
+import { auditSettlement, lockRow, settlePayment, withoutPayment } from '@utils/settlement'
 import { resolveSigner, signerLevelForMedicines } from '@utils/signer'
 import { withDocNumberRetry } from '@utils/generateDocNumbers'
 import { nextBatchBarcode } from '@utils/generateBarcode'
@@ -8,7 +9,6 @@ import { AddPaymentInput, CreateInvoiceInput, InvoiceQueryInput, UpdatePaymentHi
 import { InvoicePaymentResponse, InvoiceResponse } from './invoices.interface'
 import { NotFoundException } from '@exceptions/NotFoundException'
 import { ConflictException } from '@exceptions/ConflictException'
-import { BadRequestException } from '@exceptions/BadRequestException'
 import { PaginationMeta } from '@interfaces/common.interface'
 import { Decimal } from '@prisma/client/runtime/library'
 
@@ -27,6 +27,7 @@ const invoiceSelect = {
   ppnAmount: true,
   grandTotal: true,
   paidAmount: true,
+  adjustmentAmount: true,
   paymentStatus: true,
   description: true,
   createdAt: true,
@@ -67,11 +68,14 @@ const invoiceSelect = {
       uuid: true,
       totalAmount: true,
       paidAmount: true,
+      adjustmentAmount: true,
       paymentStatus: true,
       history: {
         select: {
           uuid: true,
           amount: true,
+          adjustment: true,
+          adjustmentReason: true,
           paymentMethod: true,
           paymentDate: true,
           description: true,
@@ -94,6 +98,7 @@ const formatInvoice = (invoice: any): InvoiceResponse => ({
   ppnAmount: toNum(invoice.ppnAmount),
   grandTotal: toNum(invoice.grandTotal),
   paidAmount: toNum(invoice.paidAmount),
+  adjustmentAmount: toNum(invoice.adjustmentAmount),
   details: invoice.details.map((d: any) => ({
     ...d,
     price: toNum(d.price),
@@ -107,9 +112,11 @@ const formatInvoice = (invoice: any): InvoiceResponse => ({
         ...invoice.payments[0],
         totalAmount: toNum(invoice.payments[0].totalAmount),
         paidAmount: toNum(invoice.payments[0].paidAmount),
+        adjustmentAmount: toNum(invoice.payments[0].adjustmentAmount),
         history: invoice.payments[0].history.map((h: any) => ({
           ...h,
           amount: toNum(h.amount),
+          adjustment: toNum(h.adjustment),
         })),
       }
     : null,
@@ -119,11 +126,14 @@ const paymentSelect = {
   uuid: true,
   totalAmount: true,
   paidAmount: true,
+  adjustmentAmount: true,
   paymentStatus: true,
   history: {
     select: {
       uuid: true,
       amount: true,
+      adjustment: true,
+      adjustmentReason: true,
       paymentMethod: true,
       paymentDate: true,
       description: true,
@@ -136,7 +146,8 @@ const formatPayment = (p: any): InvoicePaymentResponse => ({
   ...p,
   totalAmount: toNum(p.totalAmount),
   paidAmount: toNum(p.paidAmount),
-  history: p.history.map((h: any) => ({ ...h, amount: toNum(h.amount) })),
+  adjustmentAmount: toNum(p.adjustmentAmount),
+  history: p.history.map((h: any) => ({ ...h, amount: toNum(h.amount), adjustment: toNum(h.adjustment) })),
 })
 
 const ROUND_HALF_UP = Decimal.ROUND_HALF_UP
@@ -678,56 +689,37 @@ export const addPayment = async (
   const invoiceId = await prisma.$transaction(async (tx) => {
     const invoice = await tx.invoice.findFirst({
       where: { uuid, pharmacyId, deletedAt: null },
-      select: {
-        id: true,
-        payments: {
-          select: {
-            id: true,
-            totalAmount: true,
-            paidAmount: true,
-            paymentStatus: true,
-          },
-          take: 1,
-        },
-      },
+      select: { id: true, invoiceNumber: true, payments: { select: { id: true }, take: 1 } },
     })
-
     if (!invoice) throw new NotFoundException('Invoice not found')
+    if (!invoice.payments[0]) throw new NotFoundException('Invoice payment record not found')
 
-    const payment = invoice.payments[0]
-    if (!payment) throw new NotFoundException('Invoice payment record not found')
-
-    if (payment.paymentStatus === PaymentStatus.PAID) {
-      throw new ConflictException('Invoice is already fully paid')
-    }
-
-    const currentPaid = parseFloat(payment.paidAmount.toString())
-    const totalAmount = parseFloat(payment.totalAmount.toString())
-    const newPaid = currentPaid + data.amount
-
-    if (newPaid > totalAmount) {
-      throw new BadRequestException(
-        `Payment exceeds remaining balance. Remaining: ${(totalAmount - currentPaid).toFixed(2)}`
-      )
-    }
-
-    const newPaymentStatus = newPaid >= totalAmount
-      ? PaymentStatus.PAID
-      : PaymentStatus.PARTIAL
-
-    await tx.invoicePayment.update({
-      where: { id: payment.id },
-      data: {
-        paidAmount: new Decimal(newPaid.toFixed(2)),
-        paymentStatus: newPaymentStatus,
-        updatedById: userId,
-      },
+    await lockRow(tx, 'trx_invoice_payments', invoice.payments[0].id)
+    const payment = await tx.invoicePayment.findUniqueOrThrow({
+      where: { id: invoice.payments[0].id },
+      select: { id: true, totalAmount: true, paidAmount: true, adjustmentAmount: true },
     })
+    const settled = await settlePayment(tx, {
+      pharmacyId,
+      bill: { total: payment.totalAmount, paid: payment.paidAmount, adjustment: payment.adjustmentAmount },
+      amount: data.amount,
+      settleAs: data.settleAs,
+      limitShort: false,
+    })
+    const totals = {
+      paidAmount: settled.paid,
+      adjustmentAmount: settled.adjustmentTotal,
+      paymentStatus: settled.status,
+      updatedById: userId,
+    }
 
+    await tx.invoicePayment.update({ where: { id: payment.id }, data: totals })
     const history = await tx.invoicePaymentHistory.create({
       data: {
         invoicePaymentId: payment.id,
         amount: new Decimal(data.amount.toFixed(2)),
+        adjustment: settled.adjustment,
+        adjustmentReason: settled.adjustmentReason,
         paymentMethod: data.paymentMethod,
         paymentDate: new Date(data.paymentDate),
         description: data.description,
@@ -736,14 +728,14 @@ export const addPayment = async (
       select: { id: true },
     })
     await syncInvoicePaymentEntry(tx, history.id, data.accountUuid)
-
-    await tx.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        paidAmount: new Decimal(newPaid.toFixed(2)),
-        paymentStatus: newPaymentStatus,
-        updatedById: userId,
-      },
+    await tx.invoice.update({ where: { id: invoice.id }, data: totals })
+    await auditSettlement(tx, {
+      pharmacyId,
+      entityType: 'invoice',
+      entityUuid: uuid,
+      entityLabel: invoice.invoiceNumber,
+      amount: data.amount,
+      settled,
     })
 
     return invoice.id
@@ -808,11 +800,11 @@ export const deletePaymentHistory = async (
       select: {
         id: true,
         amount: true,
+        adjustment: true,
         invoicePaymentId: true,
         invoicePayment: {
           select: {
             id: true,
-            paidAmount: true,
             invoiceId: true,
           },
         },
@@ -821,31 +813,16 @@ export const deletePaymentHistory = async (
 
     if (!history) throw new NotFoundException('Payment record not found')
 
-    const payment = history.invoicePayment
-    const newPaid = Math.max(0, parseFloat(payment.paidAmount.toString()) - parseFloat(history.amount.toString()))
-
-    const newPaymentStatus = newPaid <= 0
-      ? PaymentStatus.UNPAID
-      : PaymentStatus.PARTIAL
-
-    await tx.invoicePayment.update({
-      where: { id: payment.id },
-      data: {
-        paidAmount: new Decimal(newPaid.toFixed(2)),
-        paymentStatus: newPaymentStatus,
-        updatedById: userId,
-      },
+    await lockRow(tx, 'trx_invoice_payments', history.invoicePayment.id)
+    const payment = await tx.invoicePayment.findUniqueOrThrow({
+      where: { id: history.invoicePayment.id },
+      select: { id: true, invoiceId: true, totalAmount: true, paidAmount: true, adjustmentAmount: true },
     })
+    const next = withoutPayment({ total: payment.totalAmount, paid: payment.paidAmount, adjustment: payment.adjustmentAmount }, history)
+    const totals = { paidAmount: next.paid, adjustmentAmount: next.adjustment, paymentStatus: next.status, updatedById: userId }
 
-    await tx.invoice.update({
-      where: { id: payment.invoiceId },
-      data: {
-        paidAmount: new Decimal(newPaid.toFixed(2)),
-        paymentStatus: newPaymentStatus,
-        updatedById: userId,
-      },
-    })
-
+    await tx.invoicePayment.update({ where: { id: payment.id }, data: totals })
+    await tx.invoice.update({ where: { id: payment.invoiceId }, data: totals })
     await tx.invoicePaymentHistory.delete({ where: { id: history.id } })
 
     return payment.id

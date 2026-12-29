@@ -77,6 +77,7 @@ const salesColumns: ExportColumn<SalesExportRow>[] = [
   { header: 'PPN Amount',       key: 'ppnAmount',          width: 14 },
   { header: 'Grand Total',      key: 'grandTotal',         width: 16 },
   { header: 'Paid Amount',      key: 'paidAmount',         width: 14 },
+  { header: 'Rounding/Discount', key: 'adjustmentAmount', width: 18 },
   { header: 'Payment Status', key: 'paymentStatus',  width: 16 },
 ]
 
@@ -88,6 +89,7 @@ const purchaseColumns: ExportColumn<PurchaseInvoiceRow>[] = [
   { header: 'PO Number',       key: 'purchaseOrderNumber', width: 22 },
   { header: 'Total Amount',    key: 'totalAmount',         width: 16 },
   { header: 'Paid Amount',     key: 'paidAmount',          width: 14 },
+  { header: 'Rounding/Discount', key: 'adjustmentAmount', width: 18 },
   { header: 'Payment Status',  key: 'paymentStatus',       width: 16 },
 ]
 

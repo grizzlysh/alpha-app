@@ -102,5 +102,9 @@ export const DEFAULT_BUSINESS_PARAMS: DefaultBusinessParam[] = [
   { key: 'CASHIER_SHIFT_OPENING_CASH', value: '0',    dataType: DataType.NUMBER,     description: 'Opening cash (float) suggested when a shift is opened' },
   { key: 'CASHIER_SHIFT_BLIND_CLOSE', value: 'false', dataType: DataType.BOOLEAN,    description: 'When closing, the cashier counts the drawer without seeing the expected cash' },
   { key: 'CASHIER_SHIFT_DIFFERENCE_TOLERANCE', value: '0', dataType: DataType.NUMBER, description: 'A cash difference larger than this (Rp) needs a note when the shift is closed' },
+  { key: 'CURRENCY_THOUSAND_SEPARATOR', value: 'DOT', dataType: DataType.STRING,     description: 'Thousand separator of money amounts: DOT or COMMA (the decimal separator becomes the other one)' },
+  { key: 'CURRENCY_DECIMAL_SEPARATOR', value: 'COMMA', dataType: DataType.STRING,    description: 'Decimal separator of money amounts: COMMA or DOT (the thousand separator becomes the other one)' },
+  { key: 'CURRENCY_DECIMAL_DIGITS',   value: '0',     dataType: DataType.NUMBER,     description: 'Digits shown after the decimal separator of money amounts: 0, 1 or 2' },
+  { key: 'PAYMENT_ROUNDING_LIMIT',    value: '10000', dataType: DataType.NUMBER,     description: 'Largest payment rounding (Rp): the most that can be paid above a bill, and the most a cashier can leave unpaid on a patient debt' },
   { key: 'RECEIPT_FOOTER',            value: 'Terima kasih atas kepercayaan Anda. Semoga lekas sembuh!', dataType: DataType.STRING, description: 'Footer text printed on patient receipts' },
 ]

@@ -198,11 +198,11 @@ const fetchSalesSummary = async (
     prisma.sale.aggregate({
       where: saleWhere,
       _count: { _all: true },
-      _sum: { grandTotal: true },
+      _sum: { grandTotal: true, adjustmentAmount: true },
     }),
     prisma.salePaymentHistory.groupBy({
       by: ['paymentMethod'],
-      where: { salePayment: { sale: saleWhere } },
+      where: { amount: { gt: 0 }, salePayment: { sale: saleWhere } },
       _sum: { amount: true },
       _count: { _all: true },
     }),
@@ -251,6 +251,7 @@ const fetchSalesSummary = async (
     summary: {
       totalRevenue,
       totalSales,
+      adjustmentAmount: toNum(saleTotals._sum.adjustmentAmount),
       averageOrderValue: totalSales > 0 ? totalRevenue / totalSales : 0,
       // Largest amount first.
       paymentBreakdown: paymentGroups
@@ -301,6 +302,7 @@ export const getSalesList = async (
         ppnAmount: true,
         grandTotal: true,
         paidAmount: true,
+        adjustmentAmount: true,
         customer: { select: { name: true } },
         payment: { select: { paymentStatus: true } },
       },
@@ -322,6 +324,7 @@ export const getSalesList = async (
       ppnAmount: toNum(s.ppnAmount),
       grandTotal: toNum(s.grandTotal),
       paidAmount: toNum(s.paidAmount),
+    adjustmentAmount: toNum(s.adjustmentAmount),
       paymentStatus: s.payment?.paymentStatus ?? '-',
     })),
     meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
@@ -349,6 +352,7 @@ export const getSalesExport = async (
       ppnAmount: true,
       grandTotal: true,
       paidAmount: true,
+      adjustmentAmount: true,
       customer: { select: { name: true } },
       payment: { select: { paymentStatus: true } },
     },
@@ -367,6 +371,7 @@ export const getSalesExport = async (
     ppnAmount: toNum(s.ppnAmount),
     grandTotal: toNum(s.grandTotal),
     paidAmount: toNum(s.paidAmount),
+    adjustmentAmount: toNum(s.adjustmentAmount),
     paymentStatus: s.payment?.paymentStatus ?? '-',
   }))
 }
@@ -394,6 +399,7 @@ const invoiceSelect = {
   invoiceDate: true,
   grandTotal: true,
   paidAmount: true,
+  adjustmentAmount: true,
   paymentStatus: true,
   distributor: { select: { name: true } },
   purchaseOrder: { select: { orderNumber: true } },
@@ -405,6 +411,7 @@ function formatInvoiceRow(inv: {
   invoiceDate: Date
   grandTotal: { toString(): string }
   paidAmount: { toString(): string }
+  adjustmentAmount: { toString(): string }
   paymentStatus: string
   distributor: { name: string }
   purchaseOrder: { orderNumber: string } | null
@@ -417,6 +424,7 @@ function formatInvoiceRow(inv: {
     purchaseOrderNumber: inv.purchaseOrder?.orderNumber ?? null,
     totalAmount: toNum(inv.grandTotal),
     paidAmount: toNum(inv.paidAmount),
+    adjustmentAmount: toNum(inv.adjustmentAmount),
     paymentStatus: inv.paymentStatus,
   }
 }
@@ -434,13 +442,13 @@ export const getPurchaseSummary = async (
     prisma.invoice.aggregate({
       where,
       _count: { _all: true },
-      _sum: { grandTotal: true, paidAmount: true },
+      _sum: { grandTotal: true, paidAmount: true, adjustmentAmount: true },
     }),
     prisma.invoice.groupBy({
       by: ['distributorId'],
       where,
       _count: { _all: true },
-      _sum: { grandTotal: true, paidAmount: true },
+      _sum: { grandTotal: true, paidAmount: true, adjustmentAmount: true },
     }),
   ])
 
@@ -455,26 +463,30 @@ export const getPurchaseSummary = async (
 
   const totalAmount = toNum(totals._sum.grandTotal)
   const paidAmount = toNum(totals._sum.paidAmount)
+  const adjustmentAmount = toNum(totals._sum.adjustmentAmount)
 
   return {
     summary: {
       totalInvoices: totals._count._all,
       totalAmount,
       paidAmount,
-      unpaidAmount: totalAmount - paidAmount,
+      adjustmentAmount,
+      unpaidAmount: totalAmount - paidAmount - adjustmentAmount,
     },
     // Largest purchase total first, then by name.
     byDistributor: byDistributorGroups
       .map((g) => {
         const total = toNum(g._sum.grandTotal)
         const paid = toNum(g._sum.paidAmount)
+        const adjustment = toNum(g._sum.adjustmentAmount)
         return {
           distributorUuid: distMap.get(g.distributorId)?.uuid ?? '',
           distributorName: distMap.get(g.distributorId)?.name ?? '',
           invoiceCount: g._count._all,
           totalAmount: total,
           paidAmount: paid,
-          unpaidAmount: total - paid,
+          adjustmentAmount: adjustment,
+          unpaidAmount: total - paid - adjustment,
         }
       })
       .sort((a, b) => b.totalAmount - a.totalAmount || byName(a.distributorName, b.distributorName)),

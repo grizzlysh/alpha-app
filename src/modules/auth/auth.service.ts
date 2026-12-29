@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
+import { getMoneySettings } from '@utils/moneySettings'
 import { AppRole, PlatformRole } from '@prisma/client'
 import { prisma } from '@config/db'
 import { audit } from '@utils/audit'
@@ -371,6 +372,7 @@ export const selectPharmacy = async (
     medicineNameFormat: await getMedicineNameFormat(pharmacy.id),
     patientCareMode: await getPatientCareMode(pharmacy.id),
     expiryAlertDays: await getExpiryAlertDays(pharmacy.id),
+    money: await getMoneySettings(pharmacy.id),
   }
 
   return {
@@ -543,6 +545,7 @@ export const getMe = async (
     medicineNameFormat: await getMedicineNameFormat(pharmacyId),
     patientCareMode: await getPatientCareMode(pharmacyId),
     expiryAlertDays: await getExpiryAlertDays(pharmacyId),
+    money: await getMoneySettings(pharmacyId),
   }
 
   return { user: userData, currentPharmacy }

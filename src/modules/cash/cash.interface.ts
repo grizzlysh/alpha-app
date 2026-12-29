@@ -53,7 +53,7 @@ export interface CashEntryResponse {
   category: { uuid: string; name: string } | null
   /** Paid from (or into) the till of this shift. */
   shift: { uuid: string; shiftNumber: string } | null
-  /** Number of the sale or invoice behind it. */
+  /** Number of the sale or invoice behind it, or the other party of a debt. */
   reference: string | null
   counted: boolean
   canVoid: boolean
@@ -76,7 +76,10 @@ export interface CashPositionResponse {
   cash: number
   nonCash: number
   receivables: number
+  /** Unpaid supplier invoices. */
   payables: number
+  /** Other debts. */
+  debts: number
   /** Unexpired stock at purchase price. */
   stockValue: number
   /** Expired stock at purchase price: a likely loss, not an asset. */

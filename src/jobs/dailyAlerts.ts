@@ -31,7 +31,7 @@ async function collectAlerts(pharmacyId: number, now: Date, windows: AlertWindow
   const expiryHorizon = new Date(now.getTime() + windows.expiryDays * DAY_MS)
   const licenseHorizon = new Date(now.getTime() + windows.licenseDays * DAY_MS)
 
-  const [expiring, expired, stocks, payables, receivables, businessLicenses, practiceLicenses] = await Promise.all([
+  const [expiring, expired, stocks, payables, receivables, businessLicenses, practiceLicenses, oldDebts, debts] = await Promise.all([
     prisma.stockDetail.count({
       where: { stock: { pharmacyId }, quantityPieces: { gt: 0 }, expiryDate: { gt: now, lte: expiryHorizon } },
     }),
@@ -47,7 +47,7 @@ async function collectAlerts(pharmacyId: number, now: Date, windows: AlertWindow
         paymentStatus: { in: [PaymentStatus.UNPAID, PaymentStatus.PARTIAL] },
         dueDate: { lt: now },
       },
-      select: { grandTotal: true, paidAmount: true },
+      select: { grandTotal: true, paidAmount: true, adjustmentAmount: true },
     }),
     prisma.sale.findMany({
       where: {
@@ -57,7 +57,7 @@ async function collectAlerts(pharmacyId: number, now: Date, windows: AlertWindow
         dueDate: { lt: now },
         payment: { paymentStatus: { in: [PaymentStatus.UNPAID, PaymentStatus.PARTIAL] } },
       },
-      select: { grandTotal: true, paidAmount: true },
+      select: { grandTotal: true, paidAmount: true, adjustmentAmount: true },
     }),
     prisma.businessLicense.count({
       where: { pharmacyId, deletedAt: null, status: RecordStatus.ACTIVE, validUntil: { lte: licenseHorizon } },
@@ -70,11 +70,21 @@ async function collectAlerts(pharmacyId: number, now: Date, windows: AlertWindow
         placement: { pharmacyId, status: RecordStatus.ACTIVE, leftAt: null, deletedAt: null },
       },
     }),
+    prisma.receivable.findMany({
+      where: { pharmacyId, deletedAt: null, paymentStatus: { not: PaymentStatus.PAID }, dueDate: { lt: now } },
+      select: { amount: true, paidAmount: true, adjustmentAmount: true },
+    }),
+    prisma.payable.findMany({
+      where: { pharmacyId, deletedAt: null, paymentStatus: { not: PaymentStatus.PAID }, dueDate: { lt: now } },
+      select: { amount: true, paidAmount: true, adjustmentAmount: true },
+    }),
   ])
 
   const lowStock = stocks.filter((s) => s.totalPieces === 0 || (s.reorderLevel > 0 && s.totalPieces <= s.reorderLevel)).length
-  const outstanding = (rows: { grandTotal: Prisma.Decimal; paidAmount: Prisma.Decimal }[]): number =>
-    rows.reduce((sum, r) => sum + toNum(r.grandTotal) - toNum(r.paidAmount), 0)
+  const outstanding = (rows: { grandTotal: Prisma.Decimal; paidAmount: Prisma.Decimal; adjustmentAmount: Prisma.Decimal }[]): number =>
+    rows.reduce((sum, r) => sum + toNum(r.grandTotal) - toNum(r.paidAmount) - toNum(r.adjustmentAmount), 0)
+  const asBills = (rows: typeof oldDebts) => rows.map(({ amount, ...r }) => ({ ...r, grandTotal: amount }))
+  const owedToUs = [...receivables, ...asBills(oldDebts)]
 
   const alerts: Alert[] = [
     { type: NotificationType.EXPIRED_BATCHES, severity: NotificationSeverity.CRITICAL, count: expired, permission: PERMISSIONS.STOCK_READ, link: '/stock' },
@@ -98,10 +108,18 @@ async function collectAlerts(pharmacyId: number, now: Date, windows: AlertWindow
     {
       type: NotificationType.OVERDUE_RECEIVABLES,
       severity: NotificationSeverity.WARNING,
-      count: receivables.length,
+      count: owedToUs.length,
       permission: PERMISSIONS.SALES_READ,
-      link: '/sales',
-      data: { amount: outstanding(receivables) },
+      link: '/cash?tab=debts&view=receivables&status=OVERDUE',
+      data: { amount: outstanding(owedToUs) },
+    },
+    {
+      type: NotificationType.OVERDUE_DEBTS,
+      severity: NotificationSeverity.CRITICAL,
+      count: debts.length,
+      permission: PERMISSIONS.CASH_MANAGE,
+      link: '/cash?tab=debts&view=payables&status=OVERDUE',
+      data: { amount: outstanding(asBills(debts)) },
     },
     {
       type: NotificationType.LICENSE_EXPIRING,

@@ -89,6 +89,8 @@ describe('expire-prescriptions', () => {
 
 describe('daily-alerts and the notification bell', () => {
   it('reports expiring batches once per day and tracks read state per user', async () => {
+    const debt = await as(f.owner).post('/api/payables', { lender: 'Bank ABC', amount: 750_000, debtDate: '2025-01-01', dueDate: '2025-02-01' })
+    expect(debt.status).toBe(201)
     await runJob(job('daily-alerts'), JobTrigger.MANUAL)
     await runJob(job('daily-alerts'), JobTrigger.MANUAL) // same day again: updates, no duplicate
 
@@ -97,6 +99,7 @@ describe('daily-alerts and the notification bell', () => {
     const expiring = list.body.data.items.filter((n: { type: string }) => n.type === 'EXPIRING_BATCHES')
     expect(expiring).toHaveLength(1)
     expect(expiring[0]).toMatchObject({ count: 1, isRead: false, link: '/stock' })
+    expect(list.body.data.items.find((n: { type: string }) => n.type === 'OVERDUE_DEBTS')).toMatchObject({ count: 1, data: { amount: 750_000 } })
     expect(list.body.data.unreadCount).toBeGreaterThan(0)
 
     expect((await as(f.owner).post(`/api/notifications/${expiring[0].uuid}/read`)).status).toBe(200)
@@ -112,6 +115,7 @@ describe('daily-alerts and the notification bell', () => {
     expect(cashierView.status).toBe(200)
     // A cashier cannot read invoices, so payables alerts never reach them.
     expect(cashierView.body.data.items.some((n: { type: string }) => n.type === 'OVERDUE_PAYABLES')).toBe(false)
+    expect(cashierView.body.data.items.some((n: { type: string }) => n.type === 'OVERDUE_DEBTS')).toBe(false)
   })
 })
 
