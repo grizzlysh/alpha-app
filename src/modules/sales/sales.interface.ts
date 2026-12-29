@@ -1,6 +1,6 @@
 import { Request } from 'express'
 import { ParamsDictionary } from 'express-serve-static-core'
-import { SaleStatus, SaleType, PaymentStatus, PaymentMethod } from '@prisma/client'
+import { SaleStatus, SaleType, PaymentStatus, PaymentAdjustmentReason, PaymentMethod } from '@prisma/client'
 
 // ── Query/Param/Body Types ────────────────────────────
 
@@ -206,6 +206,9 @@ export interface SaleDetailResponse {
 export interface SalePaymentHistoryResponse {
   uuid: string
   amount: number
+  /** What this payment left unpaid on purpose (+) or paid too much (−). */
+  adjustment: number
+  adjustmentReason: PaymentAdjustmentReason | null
   paymentMethod: PaymentMethod
   paymentDate: Date
   description: string | null
@@ -215,6 +218,7 @@ export interface SalePaymentResponse {
   uuid: string
   totalAmount: number
   paidAmount: number
+  adjustmentAmount: number
   paymentStatus: PaymentStatus
   history: SalePaymentHistoryResponse[]
 }
@@ -238,6 +242,7 @@ export interface SaleResponse {
   ppnAmount: number
   grandTotal: number
   paidAmount: number
+  adjustmentAmount: number
   dueDate: Date | null
   description: string | null
   soldAt: Date

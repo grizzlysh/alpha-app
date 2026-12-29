@@ -1,3 +1,4 @@
+import { settleAs } from '@utils/settlement'
 import { SaleType, SaleStatus, PaymentStatus } from '@prisma/client'
 import { moneyMethod } from '@utils/moneyMethod'
 import { z } from 'zod'
@@ -97,7 +98,10 @@ export const cancelSaleSchema = z.object({
 })
 
 export const addPaymentSchema = z.object({
-  paidAmount: z.number().positive({ message: 'Paid amount must be positive' }),
+  // 0 only together with settleAs: nothing more is paid, the rest is let go.
+  paidAmount: z.number().min(0, { message: 'Paid amount cannot be negative' }),
+  // Settle the debt although the amount differs from what is owed.
+  settleAs,
   paymentMethod: moneyMethod,
   paymentDate: z.string().trim().min(1, { message: 'Payment date is required' }),
   description: z.string().trim().optional(),

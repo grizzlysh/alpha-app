@@ -1,3 +1,4 @@
+import { auditSettlement, lockRow, settlePayment, withoutPayment } from '@utils/settlement'
 import { SaleStatus, SaleType, PaymentStatus, PrescriptionStatus, PrescriptionDetailStatus, Prisma } from '@prisma/client'
 import { prisma } from '@config/db'
 import { recordRefund, syncSalePaymentEntry } from '@utils/cashBook'
@@ -36,6 +37,7 @@ const saleSelect = {
   ppnAmount: true,
   grandTotal: true,
   paidAmount: true,
+  adjustmentAmount: true,
   dueDate: true,
   description: true,
   soldAt: true,
@@ -70,11 +72,14 @@ const saleSelect = {
       uuid: true,
       totalAmount: true,
       paidAmount: true,
+      adjustmentAmount: true,
       paymentStatus: true,
       history: {
         select: {
           uuid: true,
           amount: true,
+          adjustment: true,
+          adjustmentReason: true,
           paymentMethod: true,
           paymentDate: true,
           description: true,
@@ -102,6 +107,7 @@ const formatSale = (sale: Prisma.SaleGetPayload<{ select: typeof saleSelect }>):
   ppnAmount: parseFloat(sale.ppnAmount.toString()),
   grandTotal: parseFloat(sale.grandTotal.toString()),
   paidAmount: parseFloat(sale.paidAmount.toString()),
+  adjustmentAmount: parseFloat(sale.adjustmentAmount.toString()),
   details: sale.details.map((d) => ({
     ...d,
     sellingPrice: parseFloat(d.sellingPrice.toString()),
@@ -115,9 +121,11 @@ const formatSale = (sale: Prisma.SaleGetPayload<{ select: typeof saleSelect }>):
         ...sale.payment,
         totalAmount: parseFloat(sale.payment.totalAmount.toString()),
         paidAmount: parseFloat(sale.payment.paidAmount.toString()),
+        adjustmentAmount: parseFloat(sale.payment.adjustmentAmount.toString()),
         history: sale.payment.history.map((h) => ({
           ...h,
           amount: parseFloat(h.amount.toString()),
+          adjustment: parseFloat(h.adjustment.toString()),
         })),
       }
     : null,
@@ -128,11 +136,14 @@ const salePaymentSelect = {
   uuid: true,
   totalAmount: true,
   paidAmount: true,
+  adjustmentAmount: true,
   paymentStatus: true,
   history: {
     select: {
       uuid: true,
       amount: true,
+      adjustment: true,
+      adjustmentReason: true,
       paymentMethod: true,
       paymentDate: true,
       description: true,
@@ -145,7 +156,12 @@ const formatSalePayment = (p: any): SalePaymentResponse => ({
   ...p,
   totalAmount: parseFloat(p.totalAmount.toString()),
   paidAmount: parseFloat(p.paidAmount.toString()),
-  history: p.history.map((h: any) => ({ ...h, amount: parseFloat(h.amount.toString()) })),
+  adjustmentAmount: parseFloat(p.adjustmentAmount.toString()),
+  history: p.history.map((h: any) => ({
+    ...h,
+    amount: parseFloat(h.amount.toString()),
+    adjustment: parseFloat(h.adjustment.toString()),
+  })),
 })
 
 // ── Prescription Helpers ──────────────────────────────
@@ -541,8 +557,9 @@ const computeSaleTotals = (
   }
 
   const dpp = subtotal.sub(discount)
-  const ppnAmount = money(dpp.mul(ctx.ppnPercentage).div(HUNDRED))
-  const grandTotal = money(dpp.add(ppnAmount))
+  // Whole rupiah: nobody can pay less. PPN first, so the amounts shown add up.
+  const ppnAmount = dpp.mul(ctx.ppnPercentage).div(HUNDRED).toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+  const grandTotal = dpp.add(ppnAmount).toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
   if (grandTotal.lte(0)) throw new BadRequestException('GRAND_TOTAL_MUST_BE_POSITIVE')
 
   return {
@@ -1127,6 +1144,7 @@ export const cancelOrRefundSale = async (
         status,
         description: data.description,
         paidAmount: new Decimal(0),
+        adjustmentAmount: new Decimal(0),
         ...(refundShiftId && { refundShiftId }),
         updatedById: userId,
       },
@@ -1151,6 +1169,7 @@ export const cancelOrRefundSale = async (
         data: {
           paymentStatus: PaymentStatus.UNPAID,
           paidAmount: new Decimal(0),
+          adjustmentAmount: new Decimal(0),
           updatedById: userId,
         },
       })
@@ -1266,7 +1285,9 @@ export const addPayment = async (
   uuid: string,
   data: AddPaymentInput,
   pharmacyId: number,
-  userId: number
+  userId: number,
+  /** Managers may leave any amount off a debt; cashiers only up to the rounding limit. */
+  canManageCash: boolean
 ): Promise<SaleResponse> => {
   const result = await prisma.$transaction(async (tx) => {
 
@@ -1275,16 +1296,9 @@ export const addPayment = async (
       select: {
         id: true,
         status: true,
-        totalAmount: true,
+        saleNumber: true,
         saleType: true,
-        payment: {
-          select: {
-            id: true,
-            totalAmount: true,
-            paidAmount: true,
-            paymentStatus: true,
-          },
-        },
+        payment: { select: { id: true, paymentStatus: true } },
       },
     })
 
@@ -1306,26 +1320,26 @@ export const addPayment = async (
       throw new ConflictException('Sale is already fully paid')
     }
 
-    const currentPaid = parseFloat(sale.payment.paidAmount.toString())
-    const totalAmount = parseFloat(sale.payment.totalAmount.toString())
-    const newPaid = currentPaid + data.paidAmount
-
-    if (newPaid > totalAmount) {
-      throw new BadRequestException(
-        `Payment amount exceeds remaining balance. Remaining: ${totalAmount - currentPaid}`
-      )
-    }
-
-    const newPaymentStatus = newPaid >= totalAmount
-      ? PaymentStatus.PAID
-      : PaymentStatus.PARTIAL
+    await lockRow(tx, 'trx_sale_payments', sale.payment.id)
+    const bill = await tx.salePayment.findUniqueOrThrow({
+      where: { id: sale.payment.id },
+      select: { totalAmount: true, paidAmount: true, adjustmentAmount: true },
+    })
+    const settled = await settlePayment(tx, {
+      pharmacyId,
+      bill: { total: bill.totalAmount, paid: bill.paidAmount, adjustment: bill.adjustmentAmount },
+      amount: data.paidAmount,
+      settleAs: data.settleAs,
+      limitShort: !canManageCash,
+    })
     const shiftId = await shiftForMoney(tx, pharmacyId, userId, (await getShiftSettings(pharmacyId, tx)).enabled)
 
     await tx.salePayment.update({
       where: { id: sale.payment.id },
       data: {
-        paidAmount: new Decimal(newPaid.toFixed(2)),
-        paymentStatus: newPaymentStatus,
+        paidAmount: settled.paid,
+        adjustmentAmount: settled.adjustmentTotal,
+        paymentStatus: settled.status,
         updatedById: userId,
       },
     })
@@ -1334,6 +1348,8 @@ export const addPayment = async (
       data: {
         salePaymentId: sale.payment.id,
         amount: new Decimal(data.paidAmount.toFixed(2)),
+        adjustment: settled.adjustment,
+        adjustmentReason: settled.adjustmentReason,
         paymentMethod: data.paymentMethod,
         paymentDate: new Date(data.paymentDate),
         description: data.description,
@@ -1344,13 +1360,17 @@ export const addPayment = async (
     })
     await syncSalePaymentEntry(tx, history.id)
 
-    // update sale paid amount
     await tx.sale.update({
       where: { id: sale.id },
-      data: {
-        paidAmount: new Decimal(newPaid.toFixed(2)),
-        updatedById: userId,
-      },
+      data: { paidAmount: settled.paid, adjustmentAmount: settled.adjustmentTotal, updatedById: userId },
+    })
+    await auditSettlement(tx, {
+      pharmacyId,
+      entityType: 'sale',
+      entityUuid: uuid,
+      entityLabel: sale.saleNumber,
+      amount: data.paidAmount,
+      settled,
     })
 
     return sale.id
@@ -1437,12 +1457,12 @@ export const deletePaymentHistory = async (
       select: {
         id: true,
         amount: true,
+        adjustment: true,
         salePaymentId: true,
         shift: { select: { status: true } },
         salePayment: {
           select: {
             id: true,
-            paidAmount: true,
             saleId: true,
             sale: { select: { status: true } },
           },
@@ -1455,30 +1475,16 @@ export const deletePaymentHistory = async (
 
     if (history.salePayment.sale.status !== SaleStatus.COMPLETED) throw new BadRequestException('SALE_PAYMENT_LOCKED')
 
-    const payment = history.salePayment
-    const newPaid = Math.max(0, parseFloat(payment.paidAmount.toString()) - parseFloat(history.amount.toString()))
-
-    const newPaymentStatus = newPaid <= 0
-      ? PaymentStatus.UNPAID
-      : PaymentStatus.PARTIAL
-
-    await tx.salePayment.update({
-      where: { id: payment.id },
-      data: {
-        paidAmount: new Decimal(newPaid.toFixed(2)),
-        paymentStatus: newPaymentStatus,
-        updatedById: userId,
-      },
+    await lockRow(tx, 'trx_sale_payments', history.salePayment.id)
+    const payment = await tx.salePayment.findUniqueOrThrow({
+      where: { id: history.salePayment.id },
+      select: { id: true, saleId: true, totalAmount: true, paidAmount: true, adjustmentAmount: true },
     })
+    const next = withoutPayment({ total: payment.totalAmount, paid: payment.paidAmount, adjustment: payment.adjustmentAmount }, history)
+    const totals = { paidAmount: next.paid, adjustmentAmount: next.adjustment, updatedById: userId }
 
-    await tx.sale.update({
-      where: { id: payment.saleId },
-      data: {
-        paidAmount: new Decimal(newPaid.toFixed(2)),
-        updatedById: userId,
-      },
-    })
-
+    await tx.salePayment.update({ where: { id: payment.id }, data: { ...totals, paymentStatus: next.status } })
+    await tx.sale.update({ where: { id: payment.saleId }, data: totals })
     await tx.salePaymentHistory.delete({ where: { id: history.id } })
 
     return payment.id

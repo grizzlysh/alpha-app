@@ -61,6 +61,8 @@ export interface ShiftExpense {
   note: string | null
   status: CashEntryStatus
   category: string | null
+  /** Who paid, for a payment on an old debt. */
+  debtor: string | null
   account: string
   createdAt: Date
   createdBy: string | null

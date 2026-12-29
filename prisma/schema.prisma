@@ -85,6 +85,12 @@ enum PaymentStatus {
   PAID
 }
 
+/// Why a bill counts as paid although the money received or paid differs from it.
+enum PaymentAdjustmentReason {
+  ROUNDING
+  DISCOUNT
+}
+
 enum PaymentMethod {
   CASH
   TRANSFER
@@ -329,6 +335,8 @@ model Pharmacy {
   cashCategories      CashCategory[]
   cashEntries         CashEntry[]
   auditLogs           AuditLog[]
+  receivables         Receivable[]
+  payables            Payable[]
 
   @@map("mst_pharmacies")
 }
@@ -594,7 +602,11 @@ model User {
   cashEntriesVoided   CashEntry[]         @relation("CashEntryVoidedBy")
 
   // ── Audit log ─────────────────────────────────────────
-  auditLogs AuditLog[] @relation("AuditLogActor")
+  auditLogs                 AuditLog[]          @relation("AuditLogActor")
+  createdReceivables        Receivable[]        @relation("ReceivableCreatedBy")
+  createdReceivablePayments ReceivablePayment[] @relation("ReceivablePaymentCreatedBy")
+  createdPayables           Payable[]           @relation("PayableCreatedBy")
+  createdPayablePayments    PayablePayment[]    @relation("PayablePaymentCreatedBy")
 
   @@map("mst_users")
 }
@@ -998,6 +1010,7 @@ model Customer {
   patientDetail      PatientDetail?
   professionalDetail ProfessionalDetail?
   medicalRecord      MedicalRecord?
+  receivables        Receivable[]
 
   @@index([pharmacyId, customerType])
   @@map("mst_customers")
@@ -1109,6 +1122,8 @@ model Invoice {
   ppnAmount          Decimal       @default(0) @map("ppn_amount") @db.Decimal(12, 2)
   grandTotal         Decimal       @map("grand_total") @db.Decimal(12, 2)
   paidAmount         Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  /// Bill minus money: left unpaid on purpose (+) or paid too much (−). Settled = paid + adjustment.
+  adjustmentAmount   Decimal       @default(0) @map("adjustment_amount") @db.Decimal(12, 2)
   description        String?
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @updatedAt @map("updated_at")
@@ -1164,16 +1179,18 @@ model InvoiceDetail {
 }
 
 model InvoicePayment {
-  id            Int           @id @default(autoincrement())
-  uuid          String        @unique @default(uuid())
-  invoiceId     Int           @map("invoice_id")
-  totalAmount   Decimal       @map("total_amount") @db.Decimal(12, 2)
-  paidAmount    Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
-  paymentStatus PaymentStatus @default(UNPAID) @map("payment_status")
-  createdAt     DateTime      @default(now()) @map("created_at")
-  updatedAt     DateTime      @updatedAt @map("updated_at")
-  createdById   Int?          @map("created_by_id")
-  updatedById   Int?          @map("updated_by_id")
+  id               Int           @id @default(autoincrement())
+  uuid             String        @unique @default(uuid())
+  invoiceId        Int           @map("invoice_id")
+  totalAmount      Decimal       @map("total_amount") @db.Decimal(12, 2)
+  paidAmount       Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  /// Bill minus money: left unpaid on purpose (+) or paid too much (−). Settled = paid + adjustment.
+  adjustmentAmount Decimal       @default(0) @map("adjustment_amount") @db.Decimal(12, 2)
+  paymentStatus    PaymentStatus @default(UNPAID) @map("payment_status")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  createdById      Int?          @map("created_by_id")
+  updatedById      Int?          @map("updated_by_id")
 
   invoice       Invoice                 @relation(fields: [invoiceId], references: [id])
   createdByUser User?                   @relation("InvoicePaymentCreatedBy", fields: [createdById], references: [id])
@@ -1185,17 +1202,20 @@ model InvoicePayment {
 }
 
 model InvoicePaymentHistory {
-  id               Int           @id @default(autoincrement())
-  uuid             String        @unique @default(uuid())
-  invoicePaymentId Int           @map("invoice_payment_id")
-  amount           Decimal       @db.Decimal(12, 2)
-  paymentMethod    PaymentMethod @map("payment_method")
-  paymentDate      DateTime      @map("payment_date")
+  id               Int                      @id @default(autoincrement())
+  uuid             String                   @unique @default(uuid())
+  invoicePaymentId Int                      @map("invoice_payment_id")
+  amount           Decimal                  @db.Decimal(12, 2)
+  /// See adjustmentAmount on the bill; set on the payment that settled it.
+  adjustment       Decimal                  @default(0) @db.Decimal(12, 2)
+  adjustmentReason PaymentAdjustmentReason? @map("adjustment_reason")
+  paymentMethod    PaymentMethod            @map("payment_method")
+  paymentDate      DateTime                 @map("payment_date")
   description      String?
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
-  createdById      Int?          @map("created_by_id")
-  updatedById      Int?          @map("updated_by_id")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+  createdById      Int?                     @map("created_by_id")
+  updatedById      Int?                     @map("updated_by_id")
 
   invoicePayment InvoicePayment @relation(fields: [invoicePaymentId], references: [id])
   createdByUser  User?          @relation("InvoicePaymentHistoryCreatedBy", fields: [createdById], references: [id])
@@ -1470,6 +1490,8 @@ model Sale {
   ppnAmount          Decimal    @default(0) @map("ppn_amount") @db.Decimal(12, 2)
   grandTotal         Decimal    @map("grand_total") @db.Decimal(12, 2)
   paidAmount         Decimal    @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  /// Bill minus money: left unpaid on purpose (+) or paid too much (−). Settled = paid + adjustment.
+  adjustmentAmount   Decimal    @default(0) @map("adjustment_amount") @db.Decimal(12, 2)
   dueDate            DateTime?  @map("due_date")
   description        String?
   /// The cashier shift the sale was paid in (null when shifts are off or the sale is still held).
@@ -1540,16 +1562,18 @@ model SaleDetail {
 }
 
 model SalePayment {
-  id            Int           @id @default(autoincrement())
-  uuid          String        @unique @default(uuid())
-  saleId        Int           @unique @map("sale_id")
-  totalAmount   Decimal       @map("total_amount") @db.Decimal(12, 2)
-  paidAmount    Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
-  paymentStatus PaymentStatus @default(UNPAID) @map("payment_status")
-  createdAt     DateTime      @default(now()) @map("created_at")
-  updatedAt     DateTime      @updatedAt @map("updated_at")
-  createdById   Int?          @map("created_by_id")
-  updatedById   Int?          @map("updated_by_id")
+  id               Int           @id @default(autoincrement())
+  uuid             String        @unique @default(uuid())
+  saleId           Int           @unique @map("sale_id")
+  totalAmount      Decimal       @map("total_amount") @db.Decimal(12, 2)
+  paidAmount       Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  /// Bill minus money: left unpaid on purpose (+) or paid too much (−). Settled = paid + adjustment.
+  adjustmentAmount Decimal       @default(0) @map("adjustment_amount") @db.Decimal(12, 2)
+  paymentStatus    PaymentStatus @default(UNPAID) @map("payment_status")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  createdById      Int?          @map("created_by_id")
+  updatedById      Int?          @map("updated_by_id")
 
   sale          Sale                 @relation(fields: [saleId], references: [id])
   createdByUser User?                @relation("SalePaymentCreatedBy", fields: [createdById], references: [id])
@@ -1561,26 +1585,29 @@ model SalePayment {
 }
 
 model SalePaymentHistory {
-  id            Int           @id @default(autoincrement())
-  uuid          String        @unique @default(uuid())
-  salePaymentId Int           @map("sale_payment_id")
-  amount        Decimal       @db.Decimal(12, 2)
-  paymentMethod PaymentMethod @map("payment_method")
-  paymentDate   DateTime      @map("payment_date")
-  description   String?
+  id               Int                      @id @default(autoincrement())
+  uuid             String                   @unique @default(uuid())
+  salePaymentId    Int                      @map("sale_payment_id")
+  amount           Decimal                  @db.Decimal(12, 2)
+  /// See adjustmentAmount on the bill; set on the payment that settled it.
+  adjustment       Decimal                  @default(0) @db.Decimal(12, 2)
+  adjustmentReason PaymentAdjustmentReason? @map("adjustment_reason")
+  paymentMethod    PaymentMethod            @map("payment_method")
+  paymentDate      DateTime                 @map("payment_date")
+  description      String?
   /// The cashier shift that took the money (null when shifts are off).
-  shiftId       Int?          @map("shift_id")
-  createdAt     DateTime      @default(now()) @map("created_at")
-  updatedAt     DateTime      @updatedAt @map("updated_at")
-  createdById   Int?          @map("created_by_id")
-  updatedById   Int?          @map("updated_by_id")
+  shiftId          Int?                     @map("shift_id")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+  createdById      Int?                     @map("created_by_id")
+  updatedById      Int?                     @map("updated_by_id")
 
   salePayment   SalePayment   @relation(fields: [salePaymentId], references: [id])
   shift         CashierShift? @relation(fields: [shiftId], references: [id])
   createdByUser User?         @relation("SalePaymentHistoryCreatedBy", fields: [createdById], references: [id])
   updatedByUser User?         @relation("SalePaymentHistoryUpdatedBy", fields: [updatedById], references: [id])
 
-  cashEntry     CashEntry?
+  cashEntry CashEntry?
 
   @@index([salePaymentId])
   @@index([shiftId])
@@ -1887,6 +1914,8 @@ enum NotificationType {
   LOW_STOCK
   OVERDUE_PAYABLES
   OVERDUE_RECEIVABLES
+  /// Debts that are not supplier invoices.
+  OVERDUE_DEBTS
   LICENSE_EXPIRING
   CASH_EXPENSE_DUE
   CASH_REVIEW_PENDING
@@ -1948,41 +1977,42 @@ enum ShiftCashMovementType {
 }
 
 model CashierShift {
-  id           Int         @id @default(autoincrement())
-  uuid         String      @unique @default(uuid())
-  pharmacyId   Int         @map("pharmacy_id")
-  userId       Int         @map("user_id")
-  shiftNumber  String      @unique @map("shift_number")
-  status       ShiftStatus @default(OPEN)
-  openedAt     DateTime    @default(now()) @map("opened_at")
-  openingCash  Decimal     @map("opening_cash") @db.Decimal(12, 2)
-  openingNote  String?     @map("opening_note")
-  closedAt     DateTime?   @map("closed_at")
-  closedById   Int?        @map("closed_by_id")
-  countedCash  Decimal?    @map("counted_cash") @db.Decimal(12, 2)
-  expectedCash Decimal?    @map("expected_cash") @db.Decimal(12, 2)
-  difference   Decimal?    @db.Decimal(12, 2)
-  closingNote  String?     @map("closing_note")
-  cashSales    Decimal?    @map("cash_sales") @db.Decimal(12, 2)
-  nonCashSales Decimal?    @map("non_cash_sales") @db.Decimal(12, 2)
-  cashRefunds  Decimal?    @map("cash_refunds") @db.Decimal(12, 2)
-  cashIn       Decimal?    @map("cash_in") @db.Decimal(12, 2)
-  cashOut      Decimal?    @map("cash_out") @db.Decimal(12, 2)
-  saleCount    Int?        @map("sale_count")
+  id            Int         @id @default(autoincrement())
+  uuid          String      @unique @default(uuid())
+  pharmacyId    Int         @map("pharmacy_id")
+  userId        Int         @map("user_id")
+  shiftNumber   String      @unique @map("shift_number")
+  status        ShiftStatus @default(OPEN)
+  openedAt      DateTime    @default(now()) @map("opened_at")
+  openingCash   Decimal     @map("opening_cash") @db.Decimal(12, 2)
+  openingNote   String?     @map("opening_note")
+  closedAt      DateTime?   @map("closed_at")
+  closedById    Int?        @map("closed_by_id")
+  countedCash   Decimal?    @map("counted_cash") @db.Decimal(12, 2)
+  expectedCash  Decimal?    @map("expected_cash") @db.Decimal(12, 2)
+  difference    Decimal?    @db.Decimal(12, 2)
+  closingNote   String?     @map("closing_note")
+  cashSales     Decimal?    @map("cash_sales") @db.Decimal(12, 2)
+  nonCashSales  Decimal?    @map("non_cash_sales") @db.Decimal(12, 2)
+  cashRefunds   Decimal?    @map("cash_refunds") @db.Decimal(12, 2)
+  cashIn        Decimal?    @map("cash_in") @db.Decimal(12, 2)
+  cashOut       Decimal?    @map("cash_out") @db.Decimal(12, 2)
+  saleCount     Int?        @map("sale_count")
   /// The cash account the drawer's money belongs to.
-  cashAccountId Int?       @map("cash_account_id")
-  createdAt    DateTime    @default(now()) @map("created_at")
-  updatedAt    DateTime    @updatedAt @map("updated_at")
+  cashAccountId Int?        @map("cash_account_id")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
 
-  pharmacy      Pharmacy             @relation(fields: [pharmacyId], references: [id])
-  user          User                 @relation("CashierShiftCashier", fields: [userId], references: [id])
-  closedByUser  User?                @relation("CashierShiftClosedBy", fields: [closedById], references: [id])
-  cashMovements ShiftCashMovement[]
-  sales         Sale[]               @relation("SaleShift")
-  refundedSales Sale[]               @relation("SaleRefundShift")
-  payments      SalePaymentHistory[]
-  cashAccount   CashAccount?         @relation(fields: [cashAccountId], references: [id])
-  cashEntries   CashEntry[]
+  pharmacy           Pharmacy             @relation(fields: [pharmacyId], references: [id])
+  user               User                 @relation("CashierShiftCashier", fields: [userId], references: [id])
+  closedByUser       User?                @relation("CashierShiftClosedBy", fields: [closedById], references: [id])
+  cashMovements      ShiftCashMovement[]
+  sales              Sale[]               @relation("SaleShift")
+  refundedSales      Sale[]               @relation("SaleRefundShift")
+  payments           SalePaymentHistory[]
+  cashAccount        CashAccount?         @relation(fields: [cashAccountId], references: [id])
+  receivablePayments ReceivablePayment[]
+  cashEntries        CashEntry[]
 
   // One open shift per cashier per pharmacy: partial unique index in the migration.
   @@index([pharmacyId, openedAt])
@@ -2033,6 +2063,10 @@ enum CashEntrySource {
   TRANSFER
   SHIFT_DIFFERENCE
   REPAYMENT
+  /// Borrowed money coming in.
+  LOAN
+  /// Paying a debt that is not a supplier invoice.
+  LOAN_PAYMENT
 }
 
 enum CashEntryStatus {
@@ -2109,6 +2143,10 @@ model CashEntry {
   counted                 Boolean         @default(true)
   salePaymentHistoryId    Int?            @unique @map("sale_payment_history_id")
   invoicePaymentHistoryId Int?            @unique @map("invoice_payment_history_id")
+  receivablePaymentId     Int?            @unique @map("receivable_payment_id")
+  payablePaymentId        Int?            @unique @map("payable_payment_id")
+  /// The debt this money was borrowed with.
+  payableId               Int?            @unique @map("payable_id")
   refundedSaleId          Int?            @map("refunded_sale_id")
   repaymentOfId           Int?            @unique @map("repayment_of_id")
   /// Shared by the two halves of a transfer.
@@ -2130,6 +2168,9 @@ model CashEntry {
   // Deleting a payment takes its entry with it.
   salePaymentHistory    SalePaymentHistory?    @relation(fields: [salePaymentHistoryId], references: [id], onDelete: Cascade)
   invoicePaymentHistory InvoicePaymentHistory? @relation(fields: [invoicePaymentHistoryId], references: [id], onDelete: Cascade)
+  receivablePayment     ReceivablePayment?     @relation(fields: [receivablePaymentId], references: [id], onDelete: Cascade)
+  payablePayment        PayablePayment?        @relation(fields: [payablePaymentId], references: [id], onDelete: Cascade)
+  payable               Payable?               @relation(fields: [payableId], references: [id])
   refundedSale          Sale?                  @relation(fields: [refundedSaleId], references: [id])
   repaymentOf           CashEntry?             @relation("CashEntryRepayment", fields: [repaymentOfId], references: [id])
   repayment             CashEntry?             @relation("CashEntryRepayment")
@@ -2143,6 +2184,119 @@ model CashEntry {
   @@index([shiftId])
   @@index([refundedSaleId])
   @@map("trx_cash_entries")
+}
+
+// ── Receivables from before the app ───────────────────────────────────────────
+// Money customers already owed when the pharmacy started using the app. Not a
+// sale: no stock, no revenue. Debts from credit sales stay on the sale itself.
+
+model Receivable {
+  id               Int           @id @default(autoincrement())
+  uuid             String        @unique @default(uuid())
+  pharmacyId       Int           @map("pharmacy_id")
+  customerId       Int           @map("customer_id")
+  /// What was still owed when it was entered.
+  amount           Decimal       @db.Decimal(12, 2)
+  paidAmount       Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  /// Bill minus money: left unpaid on purpose (+) or paid too much (−). Settled = paid + adjustment.
+  adjustmentAmount Decimal       @default(0) @map("adjustment_amount") @db.Decimal(12, 2)
+  paymentStatus    PaymentStatus @default(UNPAID) @map("payment_status")
+  debtDate         DateTime      @map("debt_date")
+  dueDate          DateTime?     @map("due_date")
+  description      String?
+  createdById      Int?          @map("created_by_id")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  deletedAt        DateTime?     @map("deleted_at")
+
+  pharmacy      Pharmacy            @relation(fields: [pharmacyId], references: [id])
+  customer      Customer            @relation(fields: [customerId], references: [id])
+  createdByUser User?               @relation("ReceivableCreatedBy", fields: [createdById], references: [id])
+  payments      ReceivablePayment[]
+
+  @@index([pharmacyId, paymentStatus])
+  @@index([customerId])
+  @@map("trx_receivables")
+}
+
+model ReceivablePayment {
+  id               Int                      @id @default(autoincrement())
+  uuid             String                   @unique @default(uuid())
+  receivableId     Int                      @map("receivable_id")
+  amount           Decimal                  @db.Decimal(12, 2)
+  /// See adjustmentAmount on the debt; set on the payment that settled it.
+  adjustment       Decimal                  @default(0) @db.Decimal(12, 2)
+  adjustmentReason PaymentAdjustmentReason? @map("adjustment_reason")
+  paymentMethod    PaymentMethod            @map("payment_method")
+  paymentDate      DateTime                 @map("payment_date")
+  description      String?
+  /// The cashier shift that took the money (null when shifts are off).
+  shiftId          Int?                     @map("shift_id")
+  createdById      Int?                     @map("created_by_id")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+
+  receivable    Receivable    @relation(fields: [receivableId], references: [id])
+  shift         CashierShift? @relation(fields: [shiftId], references: [id])
+  createdByUser User?         @relation("ReceivablePaymentCreatedBy", fields: [createdById], references: [id])
+  cashEntry     CashEntry?
+
+  @@index([receivableId])
+  @@index([shiftId])
+  @@map("trx_receivable_payments")
+}
+
+// ── Debts that are not supplier invoices ──────────────────────────────────────
+// Money borrowed, or owed from before the app. The money received (if any) and
+// the payments are entries in the cash book.
+
+model Payable {
+  id               Int           @id @default(autoincrement())
+  uuid             String        @unique @default(uuid())
+  pharmacyId       Int           @map("pharmacy_id")
+  /// Who the pharmacy owes.
+  lender           String
+  amount           Decimal       @db.Decimal(12, 2)
+  paidAmount       Decimal       @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  /// Bill minus money: left unpaid on purpose (+) or paid too much (−), e.g. a late fee.
+  adjustmentAmount Decimal       @default(0) @map("adjustment_amount") @db.Decimal(12, 2)
+  paymentStatus    PaymentStatus @default(UNPAID) @map("payment_status")
+  debtDate         DateTime      @map("debt_date")
+  dueDate          DateTime?     @map("due_date")
+  description      String?
+  createdById      Int?          @map("created_by_id")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  deletedAt        DateTime?     @map("deleted_at")
+
+  pharmacy      Pharmacy         @relation(fields: [pharmacyId], references: [id])
+  createdByUser User?            @relation("PayableCreatedBy", fields: [createdById], references: [id])
+  payments      PayablePayment[]
+  receivedEntry CashEntry?
+
+  @@index([pharmacyId, paymentStatus])
+  @@map("trx_payables")
+}
+
+model PayablePayment {
+  id               Int                      @id @default(autoincrement())
+  uuid             String                   @unique @default(uuid())
+  payableId        Int                      @map("payable_id")
+  amount           Decimal                  @db.Decimal(12, 2)
+  /// See adjustmentAmount on the debt. Paid too much: the reason is in the description.
+  adjustment       Decimal                  @default(0) @db.Decimal(12, 2)
+  adjustmentReason PaymentAdjustmentReason? @map("adjustment_reason")
+  paymentMethod    PaymentMethod            @map("payment_method")
+  paymentDate      DateTime                 @map("payment_date")
+  description      String?
+  createdById      Int?                     @map("created_by_id")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+
+  payable       Payable    @relation(fields: [payableId], references: [id])
+  createdByUser User?      @relation("PayablePaymentCreatedBy", fields: [createdById], references: [id])
+  cashEntry     CashEntry?
+
+  @@index([payableId])
+  @@map("trx_payable_payments")
 }
 
 // ── Audit log ─────────────────────────────────────────────────────────────────

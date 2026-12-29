@@ -378,6 +378,7 @@ async function getUnpaidInvoices(pharmacyId: number): Promise<UnpaidInvoiceSumma
     select: {
       grandTotal: true,
       paidAmount: true,
+      adjustmentAmount: true,
       dueDate: true,
       distributor: { select: { uuid: true, name: true } },
     },
@@ -392,7 +393,7 @@ async function getUnpaidInvoices(pharmacyId: number): Promise<UnpaidInvoiceSumma
   }>()
 
   for (const inv of invoices) {
-    const outstanding = toNum(inv.grandTotal) - toNum(inv.paidAmount)
+    const outstanding = toNum(inv.grandTotal) - toNum(inv.paidAmount) - toNum(inv.adjustmentAmount)
     const key = inv.distributor.uuid
     const existing = byDistributorMap.get(key)
     if (existing) {
@@ -712,6 +713,7 @@ async function getPaymentSchedule(pharmacyId: number) {
       invoiceNumber: true,
       grandTotal: true,
       paidAmount: true,
+      adjustmentAmount: true,
       dueDate: true,
       distributor: { select: { name: true } },
     },
@@ -719,7 +721,7 @@ async function getPaymentSchedule(pharmacyId: number) {
   })
 
   const mapped = invoices.map((inv) => {
-    const outstanding = toNum(inv.grandTotal) - toNum(inv.paidAmount)
+    const outstanding = toNum(inv.grandTotal) - toNum(inv.paidAmount) - toNum(inv.adjustmentAmount)
     const isOverdue   = inv.dueDate ? inv.dueDate < now : false
     const daysUntilDue = inv.dueDate
       ? Math.ceil((inv.dueDate.getTime() - now.getTime()) / 86_400_000)
@@ -764,6 +766,7 @@ async function getCreditSalesOutstanding(pharmacyId: number) {
       saleNumber: true,
       grandTotal: true,
       paidAmount: true,
+      adjustmentAmount: true,
       soldAt: true,
       customer: { select: { name: true } },
     },
@@ -772,7 +775,7 @@ async function getCreditSalesOutstanding(pharmacyId: number) {
 
   const items = sales.map((s) => {
     const paidAmount  = toNum(s.paidAmount)
-    const outstanding = toNum(s.grandTotal) - paidAmount
+    const outstanding = toNum(s.grandTotal) - paidAmount - toNum(s.adjustmentAmount)
     return {
       saleUuid: s.uuid,
       saleNumber: s.saleNumber,

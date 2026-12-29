@@ -8,7 +8,7 @@ import { CashViewer } from './cash.interface'
 import * as CashService from './cash.service'
 import { EntryQueryInput, SummaryQueryInput } from './cash.validation'
 
-const viewerOf = (req: Request): CashViewer => {
+export const viewerOf = (req: Request): CashViewer => {
   const has = (p: string): boolean => req.user!.platformRole === PlatformRole.PLATFORM_ADMIN || req.user!.permissions.includes(p)
   const canManage = has(PERMISSIONS.CASH_MANAGE)
   return { userId: req.user!.id, canManage, canRead: canManage || has(PERMISSIONS.CASH_READ) }
@@ -17,7 +17,7 @@ const viewerOf = (req: Request): CashViewer => {
 type Handler = (req: Request, res: Response, next: NextFunction) => Promise<void>
 
 /** Runs an action and passes anything it throws to the error handler. */
-const handle =
+export const handle =
   (action: (req: Request, res: Response, pharmacyId: number) => Promise<void>): Handler =>
   async (req, res, next) => {
     try {
